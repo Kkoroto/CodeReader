@@ -1,0 +1,224 @@
+import { FlattenedTreeRow, ProjectDescriptor } from '../model/WorkspaceModels';
+import {
+  UI_KEY_ACTIVE_PROJECT,
+  UI_KEY_ACTIVE_TAB_PATH,
+  UI_KEY_TREE_HIGHLIGHT_PATH,
+  UI_KEY_TREE_LOADING,
+  UI_KEY_TREE_ROWS,
+  WORKSPACE_REVISION_KEY,
+  WorkspaceStore
+} from '../state/WorkspaceStore';
+import { THEME_COLOR_MODE_KEY, ThemePalette, getThemePalette } from '../theme/ThemeTokens';
+
+@Component
+export struct FileTreePanel {
+  @StorageLink(THEME_COLOR_MODE_KEY) colorMode: number = 0;
+  @StorageLink(WORKSPACE_REVISION_KEY) @Watch('onStoreRevisionChange') storeRevision: number = 0;
+  @StorageLink(UI_KEY_ACTIVE_PROJECT) activeProject: ProjectDescriptor | null = null;
+  @StorageLink(UI_KEY_ACTIVE_TAB_PATH) activeTabRelPath: string = '';
+  @StorageLink(UI_KEY_TREE_LOADING) treeLoading: boolean = false;
+  @StorageLink(UI_KEY_TREE_ROWS) treeRows: Array<FlattenedTreeRow> = [];
+  @StorageLink(UI_KEY_TREE_HIGHLIGHT_PATH) treeHighlightPath: string = '';
+  @Prop isTouchCompact: boolean = false;
+  @Prop showCloseDrawerBtn: boolean = false;
+
+  private treeScroller: Scroller = new Scroller();
+
+  private getStore(): WorkspaceStore {
+    return WorkspaceStore.getInstance();
+  }
+
+  private getPalette(): ThemePalette {
+    return getThemePalette(this.colorMode);
+  }
+
+  onStoreRevisionChange(): void {
+    const store: WorkspaceStore = this.getStore();
+    if (store.treeLocateScrollIndex >= 0) {
+      const idx: number = store.treeLocateScrollIndex;
+      store.treeLocateScrollIndex = -1;
+      this.treeScroller.scrollToIndex(idx, true, ScrollAlign.CENTER);
+    }
+  }
+
+  build() {
+    Column() {
+      // Panel Header (36vp)
+      Row({ space: 6 }) {
+        Text(
+          this.activeProject !== null
+            ? this.activeProject.displayName
+            : '项目文件树'
+        )
+          .fontSize(12)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.getPalette().textPrimary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+
+        Button() {
+          SymbolGlyph($r('sys.symbol.chevron_down_2_viewfinder'))
+            .fontSize(15)
+            .fontColor([this.getPalette().textSecondary])
+        }
+        .type(ButtonType.Normal)
+        .width(30)
+        .height(30)
+        .backgroundColor(Color.Transparent)
+        .borderRadius(4)
+        .enabled(this.activeTabRelPath.length > 0)
+        .onClick(() => {
+          this.getStore().locateActiveFileInTree();
+        })
+
+        Button() {
+          SymbolGlyph($r('sys.symbol.list_bullet'))
+            .fontSize(15)
+            .fontColor([this.getPalette().textSecondary])
+        }
+        .type(ButtonType.Normal)
+        .width(30)
+        .height(30)
+        .backgroundColor(Color.Transparent)
+        .borderRadius(4)
+        .onClick(() => {
+          this.getStore().collapseAllTreeNodes();
+        })
+
+        if (this.showCloseDrawerBtn) {
+          Button() {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(14)
+              .fontColor([this.getPalette().textSecondary])
+          }
+          .type(ButtonType.Normal)
+          .width(30)
+          .height(30)
+          .backgroundColor(Color.Transparent)
+          .borderRadius(4)
+          .onClick(() => {
+            this.getStore().setDrawerOpen(false);
+          })
+        }
+      }
+      .width('100%')
+      .height(36)
+      .padding({ left: 10, right: 6 })
+      .border({ width: { bottom: 1 }, color: this.getPalette().borderSubtle })
+
+      // Zero-Exclusion Subheader Note
+      Row() {
+        Text('零排除完整目录（按需懒加载）')
+          .fontSize(10)
+          .fontColor(this.getPalette().textMuted)
+      }
+      .width('100%')
+      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+
+      if (this.treeLoading && this.treeRows.length === 0) {
+        Column() {
+          Text('正在加载目录...')
+            .fontSize(12)
+            .fontColor(this.getPalette().textSecondary)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+      } else {
+        List({ scroller: this.treeScroller }) {
+          ForEach(this.treeRows, (row: FlattenedTreeRow) => {
+            ListItem() {
+              this.buildTreeRow(row);
+            }
+          }, (row: FlattenedTreeRow) => `${row.key}:${row.expanded}:${row.loading}:${this.activeTabRelPath === row.node.relPath}:${this.treeHighlightPath === row.node.relPath}`)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Auto)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.getPalette().bgSidebar)
+  }
+
+  @Builder
+  private buildTreeRow(row: FlattenedTreeRow) {
+    Row({ space: 4 }) {
+      // Depth indent guide spacer
+      if (row.node.depth > 0) {
+        Row()
+          .width(row.node.depth * 14)
+          .height('100%')
+          .border({ width: { right: 1 }, color: this.getPalette().borderSubtle })
+      }
+
+      if (row.node.isDir) {
+        SymbolGlyph(
+          row.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right')
+        )
+          .fontSize(12)
+          .fontColor([this.getPalette().textMuted])
+          .width(14)
+
+        SymbolGlyph(row.expanded ? $r('sys.symbol.folder_fill') : $r('sys.symbol.folder'))
+          .fontSize(14)
+          .fontColor([this.getPalette().accentPrimary])
+          .width(16)
+      } else {
+        Blank().width(14)
+        SymbolGlyph($r('sys.symbol.doc_plaintext'))
+          .fontSize(14)
+          .fontColor([this.getPalette().textSecondary])
+          .width(16)
+      }
+
+      Text(row.node.name)
+        .fontSize(this.isTouchCompact ? 13 : 12)
+        .fontColor(
+          !row.node.isDir && this.activeTabRelPath === row.node.relPath
+            ? this.getPalette().textPrimary
+            : this.getPalette().textSecondary
+        )
+        .fontWeight(
+          !row.node.isDir && this.activeTabRelPath === row.node.relPath
+            ? FontWeight.Bold
+            : FontWeight.Normal
+        )
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+
+      if (row.node.isSymlink) {
+        Text('LNK')
+          .fontSize(9)
+          .fontColor(this.getPalette().textMuted)
+          .padding({ left: 3, right: 3 })
+          .border({ width: 1, color: this.getPalette().borderSubtle, radius: 3 })
+      }
+      if (row.loading) {
+        Text('...')
+          .fontSize(11)
+          .fontColor(this.getPalette().textMuted)
+      }
+    }
+    .width('100%')
+    .height(this.isTouchCompact ? 38 : 28)
+    .padding({ left: 8, right: 8 })
+    .backgroundColor(
+      !row.node.isDir &&
+      (this.activeTabRelPath === row.node.relPath || this.treeHighlightPath === row.node.relPath)
+        ? this.getPalette().highlightActiveLine
+        : Color.Transparent
+    )
+    .onClick(() => {
+      if (row.node.isDir) {
+        this.getStore().toggleDirectoryNode(row.node);
+      } else {
+        this.getStore().openFileFromTree(row.node);
+      }
+    })
+  }
+}

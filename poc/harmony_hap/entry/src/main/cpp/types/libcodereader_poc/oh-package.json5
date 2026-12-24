@@ -1,0 +1,6 @@
+{
+  "name": "libcodereader_poc.so",
+  "types": "./index.d.ts",
+  "version": "1.0.0",
+  "description": "CodeReader Stage 2.5 Native PoC Bridge"
+}

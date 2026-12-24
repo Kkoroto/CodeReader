@@ -1,0 +1,42 @@
+# HarmonyOS / Hvigor / OHPM build & cache outputs
+.hvigor/
+.hvigor_home/
+oh_modules/
+**/oh_modules/
+**/build/
+**/.cxx/
+local.properties
+
+# Host CMake build directories
+build_host_m1/
+build_*/
+
+# Packaged HAP release artifacts
+dist/*.hap
+
+# Large prebuilt native binaries & archives (keep prebuilt/BUILD_REPORT.md)
+prebuilt/arm64-v8a/
+prebuilt/host-x86_64/
+prebuilt/ohos-arm64/
+prebuilt/*.zip
+prebuilt/*.tar.gz
+entry/libs/
+entry/src/main/resources/rawfile/clang_resource/
+
+# Upstream third-party source checkouts & amalgamations
+third_party/
+
+# POC build outputs & vendored sources
+poc/build_host/
+poc/build_ohos_arm64/
+poc/dist/
+poc/third_party/
+poc/harmony_hap/.hvigor/
+poc/harmony_hap/.hvigor_home/
+
+# OS / Editor temporary files
+.DS_Store
+*.swp
+*.swo
+*.tmp
+*.log

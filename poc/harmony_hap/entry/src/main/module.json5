@@ -1,0 +1,69 @@
+{
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "description": "$string:module_desc",
+    "mainElement": "EntryAbility",
+    "deviceTypes": [
+      "phone",
+      "tablet",
+      "2in1"
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "pages": "$profile:main_pages",
+    "requestPermissions": [
+      {
+        "name": "ohos.permission.FILE_ACCESS_PERSIST"
+      }
+    ],
+    "abilities": [
+      {
+        "name": "EntryAbility",
+        "srcEntry": "./ets/entryability/EntryAbility.ets",
+        "description": "$string:EntryAbility_desc",
+        "icon": "$media:app_icon",
+        "label": "$string:EntryAbility_label",
+        "startWindowIcon": "$media:app_icon",
+        "startWindowBackground": "$color:start_window_background",
+        "exported": true,
+        "launchType": "singleton",
+        "skills": [
+          {
+            "entities": [
+              "entity.system.home"
+            ],
+            "actions": [
+              "ohos.want.action.home"
+            ]
+          },
+          {
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "entities": [
+              "entity.system.default"
+            ],
+            "uris": [
+              { "scheme": "file", "utd": "general.plain-text", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "general.source-code", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "general.c-source", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "general.c-header", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "general.c-plus-plus-source", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "general.c-plus-plus-header", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "general.java-source", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "general.python-script", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "general.java-script", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "general.type-script", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "com.koroto.ohcodereader.gdscript", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "com.koroto.ohcodereader.json5", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "com.koroto.ohcodereader.json", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "com.koroto.ohcodereader.csharp", "maxFileSupported": 1, "linkFeature": "FileOpen" },
+              { "scheme": "file", "utd": "com.koroto.ohcodereader.rust", "maxFileSupported": 1, "linkFeature": "FileOpen" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

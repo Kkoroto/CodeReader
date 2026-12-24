@@ -1,0 +1,311 @@
+#ifndef CODEREADER_RENDER_CODE_DISPLAY_CANVAS_H
+#define CODEREADER_RENDER_CODE_DISPLAY_CANVAS_H
+
+#include <ace/xcomponent/native_interface_xcomponent.h>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <native_drawing/drawing_text_declaration.h>
+#include <native_drawing/drawing_types.h>
+#include <native_vsync/native_vsync.h>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "parser/syntax_types.h"
+#include "render/fold_projection_map.h"
+#include "render/typography_lru_cache.h"
+#include "text/document_buffer.h"
+#include "text/line_column_mapper.h"
+
+namespace codereader::render {
+
+struct ViewportEvent {
+    std::string type; // "TAP" | "CONTEXT_MENU" | "DRAG_SELECTING" | "SELECTION_READY" | "CTRL_CLICK" | "PINCH_ZOOM" | "SCROLL_STATE" | "FOLD_CHANGED"
+    std::string doc_key;
+    uint32_t line = 1;       // 1-based physical line
+    uint32_t col = 0;        // 0-based Unicode char column
+    uint32_t byte_offset = 0;
+    double x_px = 0.0;
+    double y_px = 0.0;
+    double x_vp = 0.0;
+    double y_vp = 0.0;
+    std::string token;
+    std::string hit_char;
+    std::string selected_text;
+    double font_size_fp = 14.0;
+    uint32_t top_physical_line = 1; // 1-based
+    double top_line_sub_px = 0.0;
+    double scroll_x_px = 0.0;
+    uint32_t active_line = 1; // 1-based
+    std::string metrics;
+    bool has_collapsed_ranges = false;
+    std::vector<FoldRange> collapsed_ranges;
+
+    std::string ToJson() const;
+};
+
+struct LineTypoCacheKey {
+    uint64_t doc_epoch = 0;
+    uint64_t syntax_epoch = 0;
+    uint32_t line_idx = 0;
+    uint32_t font_px_half_step = 0;
+    uint32_t wrap_width_px_bucket = 0;
+    bool is_dark_theme = true;
+    bool lite_plain_color = false;
+    uint32_t h_window_bucket = 0;
+
+    bool operator==(const LineTypoCacheKey& o) const {
+        return doc_epoch == o.doc_epoch &&
+               syntax_epoch == o.syntax_epoch &&
+               line_idx == o.line_idx &&
+               font_px_half_step == o.font_px_half_step &&
+               wrap_width_px_bucket == o.wrap_width_px_bucket &&
+               is_dark_theme == o.is_dark_theme &&
+               lite_plain_color == o.lite_plain_color &&
+               h_window_bucket == o.h_window_bucket;
+    }
+};
+
+struct LineTypoCacheKeyHash {
+    size_t operator()(const LineTypoCacheKey& k) const {
+        size_t h = std::hash<uint64_t>{}(k.doc_epoch);
+        auto mix = [&h](size_t v) {
+            h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+        };
+        mix(std::hash<uint64_t>{}(k.syntax_epoch));
+        mix(std::hash<uint32_t>{}(k.line_idx));
+        mix(std::hash<uint32_t>{}(k.font_px_half_step));
+        mix(std::hash<uint32_t>{}(k.wrap_width_px_bucket));
+        mix(std::hash<uint32_t>{}((k.is_dark_theme ? 1U : 0U) | (k.lite_plain_color ? 2U : 0U)));
+        mix(std::hash<uint32_t>{}(k.h_window_bucket));
+        return h;
+    }
+};
+
+struct CachedLineTypography {
+    OH_Drawing_Typography* code_typo = nullptr;
+    OH_Drawing_Typography* gutter_typo = nullptr;
+    double row_height_px = 0.0;
+    uint32_t window_start_char_col = 0;
+    uint32_t window_end_char_col = 0;
+    double window_prefix_px = 0.0;
+    text::ExpandedLineMapping mapping;
+
+    CachedLineTypography() = default;
+    CachedLineTypography(CachedLineTypography&& other) noexcept;
+    CachedLineTypography& operator=(CachedLineTypography&& other) noexcept;
+    CachedLineTypography(const CachedLineTypography&) = delete;
+    CachedLineTypography& operator=(const CachedLineTypography&) = delete;
+    ~CachedLineTypography();
+
+    void Release();
+};
+
+class CodeDisplayCanvas {
+public:
+    static CodeDisplayCanvas& Instance();
+
+    void BindXComponent(OH_NativeXComponent* xcomp);
+    void SetEventCallback(std::function<void(const ViewportEvent&)> cb);
+
+    std::string BindDocument(
+        const std::string& doc_key,
+        uint32_t top_physical_line_1based,
+        double top_line_sub_px,
+        double scroll_x_px,
+        uint32_t active_line_1based,
+        bool soft_wrap,
+        double font_size_fp,
+        bool is_dark_theme,
+        double density_px_per_vp);
+
+    std::string SetConfig(
+        bool soft_wrap,
+        double font_size_fp,
+        bool is_dark_theme,
+        double density_px_per_vp);
+
+    std::string ScrollByDelta(double delta_x_px, double delta_y_px);
+    std::string GotoLine(uint32_t line_1based);
+    std::string GotoLineAndCol(uint32_t line_1based, uint32_t col_0based);
+    std::string GetSelectionText() const;
+    void ClearSelection();
+
+    // M3 Folding & Syntax Notifications
+    void NotifySyntaxUpdated(const std::string& doc_key);
+    std::string ToggleFoldAtLine(const std::string& doc_key, uint32_t start_line_1based);
+    std::string SetCollapsedRanges(const std::string& doc_key, const std::string& ranges_json);
+    std::string ExpandOrCollapseAll(const std::string& doc_key, bool collapse_all);
+    void ClearFoldStateForDoc(const std::string& doc_key);
+    void ClearFoldStateByPrefix(const std::string& prefix);
+
+    std::string CurrentDocKey() const;
+    void CenterMatchIfCurrent(
+        const std::string& doc_key,
+        uint32_t line_idx_0based,
+        uint32_t start_char_col,
+        uint32_t end_char_col);
+    void RefreshIfCurrent(const std::string& doc_key);
+    void InvalidateDocumentEpoch(uint64_t doc_epoch);
+
+    // XComponent callbacks
+    void OnSurfaceCreated(OH_NativeXComponent* component, void* window);
+    void OnSurfaceChanged(OH_NativeXComponent* component, void* window);
+    void OnSurfaceDestroyed(OH_NativeXComponent* component, void* window);
+    void OnTouchEvent(OH_NativeXComponent* component, void* window);
+    void OnMouseEvent(OH_NativeXComponent* component, void* window);
+    void OnVSyncFrame(long long timestamp);
+
+private:
+    CodeDisplayCanvas();
+    ~CodeDisplayCanvas();
+
+    struct TextPos {
+        uint32_t line_idx = 0;
+        uint32_t char_col = 0;
+        bool operator<(const TextPos& o) const {
+            return line_idx != o.line_idx ? line_idx < o.line_idx : char_col < o.char_col;
+        }
+        bool operator==(const TextPos& o) const {
+            return line_idx == o.line_idx && char_col == o.char_col;
+        }
+    };
+
+    struct VisibleLineEntry {
+        uint32_t line_idx = 0;
+        double top_y = 0.0;
+        double height = 0.0;
+        uint32_t window_start_char_col = 0;
+        double window_prefix_px = 0.0;
+    };
+
+    void RequestVSyncLocked();
+    void RenderFrameLocked();
+    void StopFlingLocked();
+    bool StepFlingLocked(double dt_sec);
+    void UpdateFontMetricsLocked();
+    void UpdateGutterWidthLocked();
+    void ClampScrollLocked();
+    void ScrollVerticalLocked(double delta_y_px);
+    void CenterTargetLocked(uint32_t line_idx_0, uint32_t start_col, uint32_t end_col);
+    void SyncSyntaxAndFoldMapLocked();
+    const FoldRange* FindFoldableRangeLocked(uint32_t start_line_1based) const;
+    bool ToggleFoldLocked(uint32_t start_line_1based, std::vector<FoldRange>& out_collapsed);
+    std::string BuildFoldResultJsonLocked(bool ok, const std::vector<FoldRange>& collapsed) const;
+    void UpdateBracketHighlightLocked(uint32_t line_idx_0, uint32_t char_col_0);
+    bool TryHandleFoldChevronTapLocked(double x_px, double y_px, ViewportEvent& out_ev);
+
+    CachedLineTypography* GetOrBuildCachedLineLocked(uint32_t line_idx, double code_viewport_w);
+    double GetLineRowHeightLocked(uint32_t line_idx, double code_viewport_w);
+
+    bool HitTestLocked(
+        double x_px,
+        double y_px,
+        uint32_t& out_line_idx,
+        uint32_t& out_char_col,
+        uint32_t& out_byte_off,
+        std::string& out_hit_char,
+        std::string& out_token);
+
+    std::string ExtractSelectedTextLocked() const;
+    std::string BuildStateSummaryJsonLocked(bool ok = true) const;
+    ViewportEvent BuildScrollStateEventLocked() const;
+    void EmitEvent(const ViewportEvent& ev);
+    void LongPressWorkerLoop();
+
+    mutable std::mutex mutex_;
+    OH_NativeXComponent* xcomp_ = nullptr;
+    void* native_window_ = nullptr;
+    uint64_t width_px_ = 0;
+    uint64_t height_px_ = 0;
+
+    OH_NativeVSync* vsync_ = nullptr;
+    std::atomic<bool> vsync_requested_{false};
+
+    std::shared_ptr<const text::DocumentBuffer> doc_;
+    std::string doc_key_;
+
+    bool soft_wrap_ = false;
+    bool is_dark_theme_ = true;
+    double font_size_fp_ = 14.0;
+    double density_px_per_vp_ = 3.0;
+    double font_size_px_ = 42.0;
+    double gutter_width_px_ = 120.0;
+
+    uint32_t top_line_idx_ = 0;
+    double top_line_sub_px_ = 0.0;
+    double scroll_x_px_ = 0.0;
+    int32_t active_line_idx_ = 0;
+
+    std::string highlighted_token_;
+    bool has_selection_ = false;
+    TextPos sel_anchor_{0, 0};
+    TextPos sel_focus_{0, 0};
+
+    // M3 Fold & Bracket Matching state
+    double chevron_reserve_px_ = 28.0;
+    std::vector<FoldRange> foldable_ranges_;
+    std::unordered_map<std::string, std::vector<FoldRange>> collapsed_by_doc_;
+    FoldProjectionMap fold_map_;
+
+    bool has_bracket_highlight_ = false;
+    TextPos bracket_primary_{0, 0};
+    TextPos bracket_partner_{0, 0};
+    bool bracket_is_matched_ = false;
+
+    LruCache256<LineTypoCacheKey, CachedLineTypography, LineTypoCacheKeyHash> typo_cache_{256};
+    std::vector<VisibleLineEntry> visible_lines_;
+
+    uint32_t last_emitted_top_line_ = 0;
+    double last_frame_ms_ = 0.0;
+    double avg_frame_ms_ = 0.0;
+    uint32_t frame_sample_count_ = 0;
+
+    // Touch & mouse state machine
+    struct TouchVelocitySample {
+        std::chrono::steady_clock::time_point time;
+        double x_px = 0.0;
+        double y_px = 0.0;
+    };
+
+    bool touch_down_ = false;
+    bool touch_panning_ = false;
+    bool touch_long_press_fired_ = false;
+    bool touch_drag_selecting_ = false;
+    bool pinch_active_ = false;
+    bool touch_stopped_active_fling_ = false;
+    double down_x_px_ = 0.0;
+    double down_y_px_ = 0.0;
+    double last_x_px_ = 0.0;
+    double last_y_px_ = 0.0;
+    double pinch_start_dist_ = 0.0;
+    double pinch_start_font_fp_ = 14.0;
+    uint64_t press_generation_ = 0;
+
+    // Single-finger touch inertial fling state (wheel scroll always stops immediately)
+    std::deque<TouchVelocitySample> touch_velocity_samples_;
+    bool fling_active_ = false;
+    double fling_vx_px_per_sec_ = 0.0;
+    double fling_vy_px_per_sec_ = 0.0;
+    std::chrono::steady_clock::time_point last_fling_tick_;
+
+    bool mouse_dragging_ = false;
+    uint32_t mouse_drag_button_ = 0;
+
+    std::condition_variable lp_cv_;
+    bool stop_worker_ = false;
+    std::thread lp_thread_;
+
+    std::mutex cb_mutex_;
+    std::function<void(const ViewportEvent&)> event_cb_;
+};
+
+} // namespace codereader::render
+
+#endif // CODEREADER_RENDER_CODE_DISPLAY_CANVAS_H

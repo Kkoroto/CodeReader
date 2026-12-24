@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "CodeReader Read-Only Multi-Language Code Reading Workbench"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "CodeReader Main Workbench Ability"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "CodeReader"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "CodeReader Stage 2.5 Technical Verification PoC"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "CodeReader PoC Verification Console"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "CodeReader PoC"
+    }
+  ]
+}

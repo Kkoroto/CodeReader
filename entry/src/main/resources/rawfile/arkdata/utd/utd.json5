@@ -1,0 +1,39 @@
+{
+  "UniformDataTypeDeclarations": [
+    {
+      "TypeId": "com.koroto.ohcodereader.gdscript",
+      "BelongingToTypes": ["general.source-code", "general.plain-text"],
+      "FilenameExtensions": [".gd"],
+      "MIMETypes": ["text/x-gdscript"],
+      "Description": "Godot GDScript Source File"
+    },
+    {
+      "TypeId": "com.koroto.ohcodereader.json5",
+      "BelongingToTypes": ["general.plain-text"],
+      "FilenameExtensions": [".json5"],
+      "MIMETypes": ["application/json5", "text/json5"],
+      "Description": "JSON5 Configuration File"
+    },
+    {
+      "TypeId": "com.koroto.ohcodereader.json",
+      "BelongingToTypes": ["general.plain-text"],
+      "FilenameExtensions": [".json"],
+      "MIMETypes": ["application/json"],
+      "Description": "JSON Data File"
+    },
+    {
+      "TypeId": "com.koroto.ohcodereader.csharp",
+      "BelongingToTypes": ["general.source-code", "general.plain-text"],
+      "FilenameExtensions": [".cs"],
+      "MIMETypes": ["text/x-csharp"],
+      "Description": "C# Source File"
+    },
+    {
+      "TypeId": "com.koroto.ohcodereader.rust",
+      "BelongingToTypes": ["general.source-code", "general.plain-text"],
+      "FilenameExtensions": [".rs"],
+      "MIMETypes": ["text/x-rust"],
+      "Description": "Rust Source File"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "0.1.0",
+  "description": "CodeReader entry HAP module",
+  "main": "",
+  "author": "koroto",
+  "license": "MIT",
+  "dependencies": {
+    "libcodereader.so": "file:./src/main/cpp/types/libcodereader"
+  }
+}

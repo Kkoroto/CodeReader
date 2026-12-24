@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "CodeReader PoC entry module",
+  "main": "",
+  "author": "koroto",
+  "license": "MIT",
+  "dependencies": {
+    "libcodereader_poc.so": "file:./src/main/cpp/types/libcodereader_poc"
+  }
+}

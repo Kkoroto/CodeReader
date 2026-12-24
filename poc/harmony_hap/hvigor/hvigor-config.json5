@@ -1,0 +1,9 @@
+{
+  "modelVersion": "26.0.1",
+  "dependencies": {},
+  "properties": {
+    "hvigor.dependency.useNpm": true,
+    "hvigor.pool.maxSize": 1,
+    "hvigor.pool.maxCoreSize": 1
+  }
+}
