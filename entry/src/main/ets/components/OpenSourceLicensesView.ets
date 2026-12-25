@@ -1,3 +1,7 @@
+import {
+  LOCAL_STATE_ANIM,
+  createAccordionContentTransition
+} from '../theme/MotionTokens';
 import { THEME_COLOR_MODE_KEY, ThemePalette, getThemePalette } from '../theme/ThemeTokens';
 
 interface ThirdPartyComponentItem {
@@ -377,7 +381,7 @@ const LICENSE_DOCUMENTS: Array<LicenseDocumentItem> = [
 @Component
 export struct OpenSourceLicensesView {
   @StorageLink(THEME_COLOR_MODE_KEY) colorMode: number = 0;
-  @State expandedLicenseIndex: number = 0;
+  @State expandedLicenseIndex: number = -1;
 
   private getPalette(): ThemePalette {
     return getThemePalette(this.colorMode);
@@ -391,7 +395,7 @@ export struct OpenSourceLicensesView {
           .fontSize(22)
           .fontColor([this.getPalette().accentPrimary])
         Column({ space: 2 }) {
-          Text('CodeReader v1.0-RC')
+          Text('CodeReader v0.1.0')
             .fontSize(17)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.getPalette().textPrimary)
@@ -405,12 +409,13 @@ export struct OpenSourceLicensesView {
       }
       .width('100%')
 
-      Row({ space: 8 }) {
+      Flex({ wrap: FlexWrap.Wrap }) {
         Text('零网络权限 (Offline-Only)')
           .fontSize(11)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.getPalette().badgeInPlaceText)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .margin({ right: 8, bottom: 4 })
           .backgroundColor(this.getPalette().badgeInPlaceBg)
           .borderRadius(6)
 
@@ -419,6 +424,7 @@ export struct OpenSourceLicensesView {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.getPalette().badgeSandboxText)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .margin({ bottom: 4 })
           .backgroundColor(this.getPalette().badgeSandboxBg)
           .borderRadius(6)
       }
@@ -437,6 +443,83 @@ export struct OpenSourceLicensesView {
   }
 
   @Builder
+  private buildDeveloperInfoCard() {
+    Column({ space: 10 }) {
+      Row() {
+        Text('开发者信息')
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.getPalette().textPrimary)
+        Blank()
+        Text('Developer & Contact')
+          .fontSize(11)
+          .fontColor(this.getPalette().textMuted)
+      }
+      .width('100%')
+
+      Column({ space: 8 }) {
+        Row({ space: 10 }) {
+          Text('开发者')
+            .fontSize(12)
+            .fontColor(this.getPalette().textSecondary)
+            .width(68)
+          Text('吴晗')
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.getPalette().textPrimary)
+            .layoutWeight(1)
+            .copyOption(CopyOptions.LocalDevice)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        Divider().color(this.getPalette().borderSubtle)
+
+        Row({ space: 10 }) {
+          Text('常用昵称')
+            .fontSize(12)
+            .fontColor(this.getPalette().textSecondary)
+            .width(68)
+          Text('koroto')
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.getPalette().textPrimary)
+            .layoutWeight(1)
+            .copyOption(CopyOptions.LocalDevice)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        Divider().color(this.getPalette().borderSubtle)
+
+        Row({ space: 10 }) {
+          Text('联系邮箱')
+            .fontSize(12)
+            .fontColor(this.getPalette().textSecondary)
+            .width(68)
+          Text('asd2435092963@petalmail.com')
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontFamily('monospace')
+            .fontColor(this.getPalette().textPrimary)
+            .layoutWeight(1)
+            .copyOption(CopyOptions.LocalDevice)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+      }
+      .width('100%')
+      .padding(12)
+      .backgroundColor(this.getPalette().bgInput)
+      .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+    }
+    .width('100%')
+    .padding(16)
+    .backgroundColor(this.getPalette().bgCard)
+    .border({ width: 1, color: this.getPalette().borderSubtle, radius: 10 })
+  }
+
+  @Builder
   private buildComponentInventoryCard() {
     Column({ space: 10 }) {
       Row() {
@@ -445,7 +528,7 @@ export struct OpenSourceLicensesView {
           .fontWeight(FontWeight.Bold)
           .fontColor(this.getPalette().textPrimary)
         Blank()
-        Text('点击许可标签定位全文')
+        Text('点击许可标签展开全文')
           .fontSize(11)
           .fontColor(this.getPalette().textMuted)
       }
@@ -465,14 +548,18 @@ export struct OpenSourceLicensesView {
               .fontFamily('monospace')
               .fontColor(this.getPalette().textSecondary)
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .backgroundColor(this.getPalette().bgInput)
+              .backgroundColor(this.getPalette().bgCard)
               .border({ width: 1, color: this.getPalette().borderSubtle, radius: 4 })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
 
+          Row() {
             Text(comp.license)
               .fontSize(11)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.getPalette().accentPrimary)
-              .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
               .backgroundColor(this.getPalette().accentPrimarySubtle)
               .borderRadius(4)
               .onClick(() => {
@@ -517,10 +604,12 @@ export struct OpenSourceLicensesView {
       ForEach(LICENSE_DOCUMENTS, (docItem: LicenseDocumentItem, index: number) => {
         Column({ space: 0 }) {
           Row({ space: 10 }) {
-            Text(this.expandedLicenseIndex === index ? '▼' : '▶')
-              .fontSize(11)
-              .fontColor(this.getPalette().accentPrimary)
+            SymbolGlyph($r('sys.symbol.chevron_right'))
+              .fontSize(13)
+              .fontColor([this.getPalette().accentPrimary])
               .width(14)
+              .rotate({ angle: this.expandedLicenseIndex === index ? 90 : 0 })
+              .animation(LOCAL_STATE_ANIM)
 
             Column({ space: 2 }) {
               Text(docItem.title)
@@ -562,6 +651,7 @@ export struct OpenSourceLicensesView {
               width: { top: 1, bottom: 0, left: 0, right: 0 },
               color: this.getPalette().borderSubtle
             })
+            .transition(createAccordionContentTransition())
           }
         }
         .width('100%')
@@ -576,6 +666,7 @@ export struct OpenSourceLicensesView {
   build() {
     Column({ space: 14 }) {
       this.buildComplianceHeaderCard();
+      this.buildDeveloperInfoCard();
       this.buildComponentInventoryCard();
       this.buildLicenseTextCards();
     }

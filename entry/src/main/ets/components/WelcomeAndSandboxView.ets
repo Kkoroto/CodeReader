@@ -22,6 +22,16 @@ import {
   UI_KEY_ZIP_CONFLICT,
   WorkspaceStore
 } from '../state/WorkspaceStore';
+import {
+  LOCAL_COLOR_ANIM,
+  createDialogCardTransition,
+  createDirectionalSubPageTransition,
+  createHierarchyBaseTransition,
+  createListCardTransition,
+  createModalOverlayShellTransition,
+  createModalPageTransition,
+  createModalScrimTransition
+} from '../theme/MotionTokens';
 import { THEME_COLOR_MODE_KEY, ThemePalette, getThemePalette } from '../theme/ThemeTokens';
 import { OpenSourceLicensesView } from './OpenSourceLicensesView';
 
@@ -51,6 +61,19 @@ export struct WelcomeAndSandboxView {
   };
   @Prop isCompact: boolean = false;
   @State activeSubTab: number = 0; // 0 = Welcome & History, 1 = Sandbox Storage Management, 2 = About & Open-Source Licenses
+  @State subTabTransitionDir: number = 1;
+  @State openingPickerKind: string = ''; // '' | 'FOLDER' | 'ZIP'
+
+  private switchSubTab(nextTab: number): void {
+    if (this.activeSubTab === nextTab) {
+      return;
+    }
+    this.subTabTransitionDir = nextTab > this.activeSubTab ? 1 : -1;
+    this.activeSubTab = nextTab;
+    if (nextTab === 1) {
+      this.getStore().refreshSandboxStats();
+    }
+  }
 
   private getStore(): WorkspaceStore {
     return WorkspaceStore.getInstance();
@@ -165,63 +188,137 @@ export struct WelcomeAndSandboxView {
 
   @Builder
   private buildOpenFolderCard() {
-    Column({ space: 8 }) {
-      Row({ space: 10 }) {
-        SymbolGlyph($r('sys.symbol.folder_badge_plus'))
-          .fontSize(24)
-          .fontColor([this.getPalette().accentPrimary])
-        Text('打开项目文件夹')
-          .fontSize(15)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.getPalette().textPrimary)
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Column({ space: 8 }) {
+        Row({ space: 10 }) {
+          SymbolGlyph($r('sys.symbol.folder_badge_plus'))
+            .fontSize(24)
+            .fontColor([this.getPalette().accentPrimary])
+          Text('打开项目文件夹')
+            .fontSize(15)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.getPalette().textPrimary)
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (this.openingPickerKind === 'FOLDER') {
+            Text('打开中...')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.getPalette().accentPrimary)
+          }
+        }
+        .width('100%')
+
+        Text(
+          this.openingPickerKind === 'FOLDER'
+            ? '正在唤起系统文件夹选择器，请稍候...'
+            : (this.getStore().isPhoneDevice()
+              ? '支持 < 500 MB 源码目录，将安全复制至应用私有沙箱'
+              : '获取只读授权原地浏览，不复制不修改原文件')
+        )
+          .fontSize(12)
+          .fontColor(
+            this.openingPickerKind === 'FOLDER'
+              ? this.getPalette().accentPrimary
+              : this.getPalette().textSecondary
+          )
+          .width('100%')
+          .lineHeight(18)
       }
       .width('100%')
-
-      Text(
-        this.getStore().isPhoneDevice()
-          ? '支持 < 500 MB 源码目录，将安全复制至应用私有沙箱'
-          : '获取只读授权原地浏览，不复制不修改原文件'
-      )
-        .fontSize(12)
-        .fontColor(this.getPalette().textSecondary)
-        .width('100%')
-        .lineHeight(18)
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
     .padding(16)
-    .backgroundColor(this.getPalette().bgCard)
-    .border({ width: 1, color: this.getPalette().borderSubtle, radius: 10 })
+    .backgroundColor(
+      this.openingPickerKind === 'FOLDER'
+        ? this.getPalette().accentPrimarySubtle
+        : this.getPalette().bgCard
+    )
+    .border({
+      width: 1,
+      color: this.openingPickerKind === 'FOLDER'
+        ? this.getPalette().accentPrimary
+        : this.getPalette().borderSubtle,
+      radius: 10
+    })
+    .borderRadius(10)
     .onClick(() => {
-      this.getStore().pickAndOpenFolder();
+      if (this.openingPickerKind.length > 0) {
+        return;
+      }
+      this.openingPickerKind = 'FOLDER';
+      this.getStore().pickAndOpenFolder().finally(() => {
+        this.openingPickerKind = '';
+      });
     })
   }
 
   @Builder
   private buildImportZipCard() {
-    Column({ space: 8 }) {
-      Row({ space: 10 }) {
-        SymbolGlyph($r('sys.symbol.doc_zipper'))
-          .fontSize(24)
-          .fontColor([this.getPalette().badgeSandboxText])
-        Text('导入 .zip 源码压缩包')
-          .fontSize(15)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.getPalette().textPrimary)
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Column({ space: 8 }) {
+        Row({ space: 10 }) {
+          SymbolGlyph($r('sys.symbol.doc_zipper'))
+            .fontSize(24)
+            .fontColor([this.getPalette().badgeSandboxText])
+          Text('导入 .zip 源码压缩包')
+            .fontSize(15)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.getPalette().textPrimary)
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (this.openingPickerKind === 'ZIP') {
+            Text('打开中...')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.getPalette().accentPrimary)
+          }
+        }
+        .width('100%')
+
+        Text(
+          this.openingPickerKind === 'ZIP'
+            ? '正在唤起系统文件选择器，请稍候...'
+            : '仅支持未加密 .zip（手机解压上限 < 500 MB，PC/Pad < 2 GB）'
+        )
+          .fontSize(12)
+          .fontColor(
+            this.openingPickerKind === 'ZIP'
+              ? this.getPalette().accentPrimary
+              : this.getPalette().textSecondary
+          )
+          .width('100%')
+          .lineHeight(18)
       }
       .width('100%')
-
-      Text('仅支持未加密 .zip（手机解压上限 < 500 MB，PC/Pad < 2 GB）')
-        .fontSize(12)
-        .fontColor(this.getPalette().textSecondary)
-        .width('100%')
-        .lineHeight(18)
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
     .padding(16)
-    .backgroundColor(this.getPalette().bgCard)
-    .border({ width: 1, color: this.getPalette().borderSubtle, radius: 10 })
+    .backgroundColor(
+      this.openingPickerKind === 'ZIP'
+        ? this.getPalette().accentPrimarySubtle
+        : this.getPalette().bgCard
+    )
+    .border({
+      width: 1,
+      color: this.openingPickerKind === 'ZIP'
+        ? this.getPalette().accentPrimary
+        : this.getPalette().borderSubtle,
+      radius: 10
+    })
+    .borderRadius(10)
     .onClick(() => {
-      this.getStore().pickAndImportZip();
+      if (this.openingPickerKind.length > 0) {
+        return;
+      }
+      this.openingPickerKind = 'ZIP';
+      this.getStore().pickAndImportZip().finally(() => {
+        this.openingPickerKind = '';
+      });
     })
   }
 
@@ -331,6 +428,7 @@ export struct WelcomeAndSandboxView {
           .backgroundColor(this.getPalette().bgCard)
           .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
           .alignItems(VerticalAlign.Center)
+          .transition(createListCardTransition())
         }, (proj: ProjectDescriptor) => `${proj.projectId}:${proj.lastOpenedEpochMs}:${proj.authValid}`)
       }
     }
@@ -430,6 +528,7 @@ export struct WelcomeAndSandboxView {
             .padding(12)
             .backgroundColor(this.getPalette().bgCard)
             .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+            .transition(createListCardTransition())
           }, (item: SandboxProjectStatItem) => `${item.name}:${item.bytes}`)
         }
       }
@@ -480,6 +579,7 @@ export struct WelcomeAndSandboxView {
             .padding(12)
             .backgroundColor(this.getPalette().bgCard)
             .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+            .transition(createListCardTransition())
           }, (idxItem: IndexFileStatItem) => `${idxItem.projectId}:${idxItem.bytes}`)
         }
       }
@@ -489,7 +589,7 @@ export struct WelcomeAndSandboxView {
   }
 
   build() {
-    Column() {
+    Stack() {
       if (this.authInvalid.visible) {
         Column() {
           this.buildAuthInvalidRecoveryCard();
@@ -500,55 +600,148 @@ export struct WelcomeAndSandboxView {
         .alignItems(HorizontalAlign.Center)
         .padding(16)
         .backgroundColor(this.getPalette().bgCanvas)
+        .transition(createModalPageTransition())
       } else {
         Scroll() {
           Column({ space: 16 }) {
-            // Top header + return button if invoked from active project
-            Row({ space: 10 }) {
-              Column({ space: 2 }) {
-                Text('CodeReader')
-                  .fontSize(22)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.getPalette().textPrimary)
-                Text('纯离线 · 双层物理只读 · 多语言源码阅读工作台')
-                  .fontSize(12)
-                  .fontColor(this.getPalette().textSecondary)
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-
-              if (this.activeProject !== null && this.mode === 'PROJECT_ACTIVE') {
-                Row({ space: 8 }) {
-                  Button('关闭当前项目')
-                    .height(34)
-                    .fontSize(12)
-                    .backgroundColor(this.getPalette().bgCard)
+            // Top header + return buttons when invoked from an active project
+            if (this.isCompact) {
+              Column({ space: 10 }) {
+                Column({ space: 2 }) {
+                  Text('CodeReader')
+                    .fontSize(20)
+                    .fontWeight(FontWeight.Bold)
                     .fontColor(this.getPalette().textPrimary)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text('纯离线 · 双层物理只读 · 多语言源码阅读工作台')
+                    .fontSize(11)
+                    .fontColor(this.getPalette().textSecondary)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .width('100%')
+                .alignItems(HorizontalAlign.Start)
+
+                if (this.activeProject !== null && this.mode === 'PROJECT_ACTIVE') {
+                  Row({ space: 8 }) {
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
+                      Text('关闭当前项目')
+                        .fontSize(12)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.getPalette().textPrimary)
+                        .maxLines(1)
+                    }
+                    .layoutWeight(1)
+                    .height(34)
+                    .padding({ left: 10, right: 10 })
+                    .backgroundColor(this.getPalette().bgCard)
                     .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+                    .borderRadius(8)
                     .onClick(() => {
                       this.getStore().closeActiveProjectToWelcome();
                     })
 
-                  Button('返回阅读区')
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
+                      Row({ space: 4 }) {
+                        SymbolGlyph($r('sys.symbol.arrow_left'))
+                          .fontSize(14)
+                          .fontColor(['#FFFFFF'])
+                        Text('返回阅读区')
+                          .fontSize(12)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor('#FFFFFF')
+                          .maxLines(1)
+                      }
+                      .alignItems(VerticalAlign.Center)
+                    }
+                    .layoutWeight(1)
                     .height(34)
-                    .fontSize(12)
+                    .padding({ left: 10, right: 12 })
                     .backgroundColor(this.getPalette().accentPrimary)
-                    .fontColor('#FFFFFF')
+                    .borderRadius(8)
                     .onClick(() => {
                       const s: WorkspaceStore = this.getStore();
                       s.activeSidebarSection = 'EXPLORER';
                       s.setSandboxViewVisible(false);
                     })
+                  }
+                  .width('100%')
                 }
               }
-            }
-            .width('100%')
+              .width('100%')
+            } else {
+              Row({ space: 12 }) {
+                Column({ space: 2 }) {
+                  Text('CodeReader')
+                    .fontSize(22)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.getPalette().textPrimary)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text('纯离线 · 双层物理只读 · 多语言源码阅读工作台')
+                    .fontSize(12)
+                    .fontColor(this.getPalette().textSecondary)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
 
-            // Sub-view switcher: Projects Hub vs Persistent Private Sandbox Storage
-            Row({ space: 8 }) {
-              Button('打开项目与历史列表')
+                if (this.activeProject !== null && this.mode === 'PROJECT_ACTIVE') {
+                  Row({ space: 8 }) {
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
+                      Text('关闭当前项目')
+                        .fontSize(12)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.getPalette().textPrimary)
+                        .maxLines(1)
+                    }
+                    .height(34)
+                    .padding({ left: 12, right: 12 })
+                    .backgroundColor(this.getPalette().bgCard)
+                    .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+                    .borderRadius(8)
+                    .onClick(() => {
+                      this.getStore().closeActiveProjectToWelcome();
+                    })
+
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
+                      Row({ space: 4 }) {
+                        SymbolGlyph($r('sys.symbol.arrow_left'))
+                          .fontSize(14)
+                          .fontColor(['#FFFFFF'])
+                        Text('返回阅读区')
+                          .fontSize(12)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor('#FFFFFF')
+                          .maxLines(1)
+                      }
+                      .alignItems(VerticalAlign.Center)
+                    }
+                    .height(34)
+                    .padding({ left: 10, right: 12 })
+                    .backgroundColor(this.getPalette().accentPrimary)
+                    .borderRadius(8)
+                    .onClick(() => {
+                      const s: WorkspaceStore = this.getStore();
+                      s.activeSidebarSection = 'EXPLORER';
+                      s.setSandboxViewVisible(false);
+                    })
+                  }
+                }
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+            }
+
+            // Sub-view switcher: Projects Hub vs Persistent Private Sandbox Storage vs About & Licenses
+            Row({ space: this.isCompact ? 6 : 8 }) {
+              Button(this.isCompact ? '项目与历史' : '打开项目与历史列表')
+                .type(ButtonType.Normal)
                 .height(36)
-                .fontSize(12)
+                .fontSize(this.isCompact ? 11 : 12)
+                .padding({ left: 6, right: 6 })
                 .layoutWeight(1)
                 .backgroundColor(
                   this.activeSubTab === 0
@@ -557,13 +750,17 @@ export struct WelcomeAndSandboxView {
                 )
                 .fontColor(this.activeSubTab === 0 ? '#FFFFFF' : this.getPalette().textPrimary)
                 .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+                .borderRadius(8)
+                .animation(LOCAL_COLOR_ANIM)
                 .onClick(() => {
-                  this.activeSubTab = 0;
+                  this.switchSubTab(0);
                 })
 
-              Button('持久化私有沙箱存储管理')
+              Button(this.isCompact ? '沙箱存储管理' : '持久化私有沙箱存储管理')
+                .type(ButtonType.Normal)
                 .height(36)
-                .fontSize(12)
+                .fontSize(this.isCompact ? 11 : 12)
+                .padding({ left: 6, right: 6 })
                 .layoutWeight(1)
                 .backgroundColor(
                   this.activeSubTab === 1
@@ -572,14 +769,17 @@ export struct WelcomeAndSandboxView {
                 )
                 .fontColor(this.activeSubTab === 1 ? '#FFFFFF' : this.getPalette().textPrimary)
                 .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+                .borderRadius(8)
+                .animation(LOCAL_COLOR_ANIM)
                 .onClick(() => {
-                  this.activeSubTab = 1;
-                  this.getStore().refreshSandboxStats();
+                  this.switchSubTab(1);
                 })
 
               Button('关于与开源许可')
+                .type(ButtonType.Normal)
                 .height(36)
-                .fontSize(12)
+                .fontSize(this.isCompact ? 11 : 12)
+                .padding({ left: 6, right: 6 })
                 .layoutWeight(1)
                 .backgroundColor(
                   this.activeSubTab === 2
@@ -588,20 +788,37 @@ export struct WelcomeAndSandboxView {
                 )
                 .fontColor(this.activeSubTab === 2 ? '#FFFFFF' : this.getPalette().textPrimary)
                 .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+                .borderRadius(8)
+                .animation(LOCAL_COLOR_ANIM)
                 .onClick(() => {
-                  this.activeSubTab = 2;
+                  this.switchSubTab(2);
                 })
             }
             .width('100%')
 
-            if (this.activeSubTab === 0) {
-              this.buildActionCards();
-              this.buildHistoryList();
-            } else if (this.activeSubTab === 1) {
-              this.buildSandboxManagement();
-            } else {
-              OpenSourceLicensesView();
+            Stack({ alignContent: Alignment.TopStart }) {
+              if (this.activeSubTab === 0) {
+                Column({ space: 16 }) {
+                  this.buildActionCards();
+                  this.buildHistoryList();
+                }
+                .width('100%')
+                .transition(createDirectionalSubPageTransition(this.subTabTransitionDir))
+              } else if (this.activeSubTab === 1) {
+                Column() {
+                  this.buildSandboxManagement();
+                }
+                .width('100%')
+                .transition(createDirectionalSubPageTransition(this.subTabTransitionDir))
+              } else {
+                Column() {
+                  OpenSourceLicensesView();
+                }
+                .width('100%')
+                .transition(createDirectionalSubPageTransition(this.subTabTransitionDir))
+              }
             }
+            .width('100%')
           }
           .width('100%')
           .constraintSize({ maxWidth: 880 })
@@ -610,11 +827,14 @@ export struct WelcomeAndSandboxView {
         .width('100%')
         .height('100%')
         .align(Alignment.Top)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .backgroundColor(this.getPalette().bgCanvas)
+        .transition(createHierarchyBaseTransition())
       }
     }
     .width('100%')
     .height('100%')
+    .clip(true)
   }
 }
 
@@ -681,9 +901,15 @@ export struct WorkspaceModalsOverlay {
       this.pendingDeleteConfirm.visible
     ) {
       Stack() {
-        // 1. Import Progress Modal
+        // 1. Import Progress Modal (Creation / Import Transition >= 300ms)
         if (this.importProgress.visible) {
-          Column() {
+          Stack({ alignContent: Alignment.Center }) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundColor('#88000000')
+              .transition(createModalScrimTransition())
+
             Column({ space: 12 }) {
               Text(this.importProgress.title)
                 .fontSize(15)
@@ -728,11 +954,13 @@ export struct WorkspaceModalsOverlay {
                 .width('100%')
 
               Button('取消导入')
+                .type(ButtonType.Normal)
                 .width('100%')
                 .height(38)
                 .fontSize(13)
                 .backgroundColor(this.getPalette().dangerAction)
                 .fontColor('#FFFFFF')
+                .borderRadius(8)
                 .onClick(() => {
                   this.getStore().cancelCurrentImport();
                 })
@@ -742,17 +970,23 @@ export struct WorkspaceModalsOverlay {
             .padding(18)
             .backgroundColor(this.getPalette().bgOverlayMenu)
             .border({ width: 1, color: this.getPalette().borderSubtle, radius: 12 })
+            .shadow({ radius: 20, color: '#55000000', offsetY: 6 })
+            .transition(createDialogCardTransition())
           }
           .width('100%')
           .height('100%')
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
-          .backgroundColor('#88000000')
+          .transition(createModalOverlayShellTransition())
         }
 
-        // 2. .zip Same-Name Conflict 3-Way Choice Dialog
+        // 2. .zip Same-Name Conflict 3-Way Choice Dialog (Creation Transition >= 300ms)
         if (this.zipConflict.visible) {
-          Column() {
+          Stack({ alignContent: Alignment.Center }) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundColor('#88000000')
+              .transition(createModalScrimTransition())
+
             Column({ space: 12 }) {
               Text('沙箱中已存在同名项目')
                 .fontSize(16)
@@ -769,43 +1003,51 @@ export struct WorkspaceModalsOverlay {
                 .lineHeight(19)
 
               Button('1. 直接打开已有项目（不重新解压）')
+                .type(ButtonType.Normal)
                 .width('100%')
                 .height(40)
                 .fontSize(13)
                 .backgroundColor(this.getPalette().accentPrimary)
                 .fontColor('#FFFFFF')
+                .borderRadius(8)
                 .onClick(() => {
                   this.getStore().resolveZipConflictOpenExisting();
                 })
 
               Button('2. 覆盖已有项目（新包完整校验成功后原子替换）')
+                .type(ButtonType.Normal)
                 .width('100%')
                 .height(40)
                 .fontSize(13)
                 .backgroundColor(this.getPalette().bgCard)
                 .fontColor(this.getPalette().bannerWarnText)
                 .border({ width: 1, color: this.getPalette().bannerWarnBorder, radius: 8 })
+                .borderRadius(8)
                 .onClick(() => {
                   this.getStore().resolveZipConflictOverwrite();
                 })
 
               Button(`3. 重命名并存（保存为 ${this.zipConflict.suggestedRename}）`)
+                .type(ButtonType.Normal)
                 .width('100%')
                 .height(40)
                 .fontSize(13)
                 .backgroundColor(this.getPalette().bgCard)
                 .fontColor(this.getPalette().textPrimary)
                 .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+                .borderRadius(8)
                 .onClick(() => {
                   this.getStore().resolveZipConflictRename();
                 })
 
               Button('取消')
+                .type(ButtonType.Normal)
                 .width('100%')
                 .height(36)
                 .fontSize(13)
                 .backgroundColor(this.getPalette().bgRailAndTabbar)
                 .fontColor(this.getPalette().textSecondary)
+                .borderRadius(8)
                 .onClick(() => {
                   this.getStore().cancelZipConflict();
                 })
@@ -815,17 +1057,23 @@ export struct WorkspaceModalsOverlay {
             .padding(18)
             .backgroundColor(this.getPalette().bgOverlayMenu)
             .border({ width: 1, color: this.getPalette().borderSubtle, radius: 12 })
+            .shadow({ radius: 20, color: '#55000000', offsetY: 6 })
+            .transition(createDialogCardTransition())
           }
           .width('100%')
           .height('100%')
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
-          .backgroundColor('#88000000')
+          .transition(createModalOverlayShellTransition())
         }
 
-        // 3. Differentiated Safe Delete Confirmation Dialog
+        // 3. Differentiated Safe Delete Confirmation Dialog (Edit / Management Transition >= 300ms)
         if (this.pendingDeleteConfirm.visible) {
-          Column() {
+          Stack({ alignContent: Alignment.Center }) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundColor('#88000000')
+              .transition(createModalScrimTransition())
+
             Column({ space: 12 }) {
               Text(
                 this.pendingDeleteConfirm.confirmKind === 'CLEAR_INDEX'
@@ -847,16 +1095,19 @@ export struct WorkspaceModalsOverlay {
 
               Row({ space: 10 }) {
                 Button('取消')
+                  .type(ButtonType.Normal)
                   .layoutWeight(1)
                   .height(38)
                   .fontSize(13)
                   .backgroundColor(this.getPalette().bgRailAndTabbar)
                   .fontColor(this.getPalette().textPrimary)
+                  .borderRadius(8)
                   .onClick(() => {
                     this.getStore().cancelPendingDelete();
                   })
 
                 Button('确认执行')
+                  .type(ButtonType.Normal)
                   .layoutWeight(1)
                   .height(38)
                   .fontSize(13)
@@ -867,6 +1118,7 @@ export struct WorkspaceModalsOverlay {
                       : this.getPalette().dangerAction
                   )
                   .fontColor('#FFFFFF')
+                  .borderRadius(8)
                   .onClick(() => {
                     this.getStore().confirmPendingDelete();
                   })
@@ -878,16 +1130,17 @@ export struct WorkspaceModalsOverlay {
             .padding(18)
             .backgroundColor(this.getPalette().bgOverlayMenu)
             .border({ width: 1, color: this.getPalette().borderSubtle, radius: 12 })
+            .shadow({ radius: 20, color: '#55000000', offsetY: 6 })
+            .transition(createDialogCardTransition())
           }
           .width('100%')
           .height('100%')
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
-          .backgroundColor('#88000000')
+          .transition(createModalOverlayShellTransition())
         }
       }
       .width('100%')
       .height('100%')
+      .transition(createModalOverlayShellTransition())
     }
   }
 

@@ -24,6 +24,14 @@ import {
   WORKSPACE_REVISION_KEY,
   WorkspaceStore
 } from '../state/WorkspaceStore';
+import {
+  DURATION_LOCAL_MS,
+  DURATION_LOCAL_OPACITY_MS,
+  createFloatingPillTransition,
+  createPopoverMenuTransition,
+  createSearchBarTransition,
+  createTopBannerTransition
+} from '../theme/MotionTokens';
 import { THEME_COLOR_MODE_KEY, ThemePalette, getThemePalette } from '../theme/ThemeTokens';
 import { InFileSearchBar } from './InFileSearchBar';
 
@@ -191,6 +199,7 @@ export struct CodeViewportContainer {
         .padding({ left: 12, right: 12, top: 8, bottom: 8 })
         .backgroundColor(this.getPalette().bannerDangerBg)
         .border({ width: { bottom: 1 }, color: this.getPalette().bannerDangerBorder })
+        .transition(createTopBannerTransition())
       } else if (this.activeTab !== null && this.activeTab.externalModifiedPending) {
         // External modified banner (PC/Pad in-place project)
         Row({ space: 8 }) {
@@ -225,6 +234,7 @@ export struct CodeViewportContainer {
         .padding({ left: 12, right: 10, top: 6, bottom: 6 })
         .backgroundColor(this.getPalette().bannerWarnBg)
         .border({ width: { bottom: 1 }, color: this.getPalette().bannerWarnBorder })
+        .transition(createTopBannerTransition())
       }
 
       // Encoding U+FFFD warning banner
@@ -244,6 +254,7 @@ export struct CodeViewportContainer {
         .padding({ left: 12, right: 12, top: 6, bottom: 6 })
         .backgroundColor(this.getPalette().bannerWarnBg)
         .border({ width: { bottom: 1 }, color: this.getPalette().bannerWarnBorder })
+        .transition(createTopBannerTransition())
       }
 
       // Tier 2 large file lite mode banner (5~50 MB or > 10,000-char line)
@@ -263,6 +274,7 @@ export struct CodeViewportContainer {
         .padding({ left: 12, right: 12, top: 6, bottom: 6 })
         .backgroundColor(this.getPalette().bannerInfoBg)
         .border({ width: { bottom: 1 }, color: this.getPalette().bannerInfoBorder })
+        .transition(createTopBannerTransition())
       }
     }
     .width('100%')
@@ -447,13 +459,16 @@ export struct CodeViewportContainer {
       .padding(4)
       .backgroundColor(this.getPalette().bgOverlayMenu)
       .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+      .shadow({ radius: 14, color: '#33000000', offsetY: 4 })
       .position({
         x: this.clampMenuX(this.contextMenu.xVp),
         y: this.clampMenuY(this.contextMenu.yVp, this.activeIsDataFormat)
       })
+      .transition(createPopoverMenuTransition())
     }
     .width('100%')
     .height('100%')
+    .transition(TransitionEffect.IDENTITY.animation({ duration: DURATION_LOCAL_MS }))
   }
 
   @Builder
@@ -566,12 +581,19 @@ export struct CodeViewportContainer {
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
           .backgroundColor(this.getPalette().bgCanvas)
+          .transition(
+            TransitionEffect.OPACITY.animation({
+              duration: DURATION_LOCAL_OPACITY_MS,
+              curve: Curve.Friction
+            })
+          )
         }
 
         // Independent Search Entrance #1 (Top-Right Floating In-File Substring Bar)
         if (this.inFileSearch.visible) {
           InFileSearchBar({ isCompact: this.canvasWidthVp < 600 })
             .margin({ top: 8, right: 12 })
+            .transition(createSearchBarTransition())
         }
 
         // Floating drag-selection Copy pill
@@ -585,10 +607,12 @@ export struct CodeViewportContainer {
             .backgroundColor(this.getPalette().accentPrimary)
             .fontColor('#FFFFFF')
             .borderRadius(15)
+            .shadow({ radius: 10, color: '#33000000', offsetY: 2 })
             .position({
               x: this.clampBubbleX(this.selectionBubble.xVp),
               y: this.clampBubbleY(this.selectionBubble.yVp)
             })
+            .transition(createFloatingPillTransition())
             .onClick(() => {
               this.getStore().copyActiveViewportSelection();
             })

@@ -92,6 +92,7 @@ struct CachedLineTypography {
     OH_Drawing_Typography* code_typo = nullptr;
     OH_Drawing_Typography* gutter_typo = nullptr;
     double row_height_px = 0.0;
+    double line_max_width_px = 0.0;
     uint32_t window_start_char_col = 0;
     uint32_t window_end_char_col = 0;
     double window_prefix_px = 0.0;
@@ -188,11 +189,19 @@ private:
     void RequestVSyncLocked();
     void RenderFrameLocked();
     void StopFlingLocked();
+    void ResetOverscrollLocked();
+    bool HasOverscrollLocked() const;
     bool StepFlingLocked(double dt_sec);
+    bool StepSpringLocked(double dt_sec);
     void UpdateFontMetricsLocked();
     void UpdateGutterWidthLocked();
     void ClampScrollLocked();
+    double ComputeMaxScrollXLocked() const;
+    double ComputeAvailableDownScrollPxLocked(double code_viewport_w, double max_needed_px);
     void ScrollVerticalLocked(double delta_y_px);
+    double ScrollVerticalWithOverflowLocked(double delta_y_px);
+    double ScrollHorizontalWithOverflowLocked(double delta_x_px);
+    void ApplyTouchPanDeltaLocked(double finger_dx_px, double finger_dy_px);
     void CenterTargetLocked(uint32_t line_idx_0, uint32_t start_col, uint32_t end_col);
     void SyncSyntaxAndFoldMapLocked();
     const FoldRange* FindFoldableRangeLocked(uint32_t start_line_1based) const;
@@ -294,6 +303,14 @@ private:
     double fling_vx_px_per_sec_ = 0.0;
     double fling_vy_px_per_sec_ = 0.0;
     std::chrono::steady_clock::time_point last_fling_tick_;
+
+    // Boundary overscroll & critically-damped spring-back state (4 edges: top/bottom/left/right)
+    double overscroll_x_px_ = 0.0;
+    double overscroll_y_px_ = 0.0;
+    double spring_vx_px_per_sec_ = 0.0;
+    double spring_vy_px_per_sec_ = 0.0;
+    bool spring_active_ = false;
+    double max_measured_line_width_px_ = 0.0;
 
     bool mouse_dragging_ = false;
     uint32_t mouse_drag_button_ = 0;

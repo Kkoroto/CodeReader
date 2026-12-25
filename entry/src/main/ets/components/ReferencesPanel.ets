@@ -4,6 +4,7 @@ import {
   getSymbolKindBadgeText
 } from '../model/WorkspaceModels';
 import { UI_KEY_REFERENCES_PANEL, WorkspaceStore } from '../state/WorkspaceStore';
+import { LOCAL_COLOR_ANIM } from '../theme/MotionTokens';
 import {
   THEME_COLOR_MODE_KEY,
   ThemePalette,
@@ -120,6 +121,7 @@ export struct ReferencesPanel {
         : Color.Transparent
     )
     .border({ width: { bottom: 1 }, color: this.getPalette().borderSubtle })
+    .animation(LOCAL_COLOR_ANIM)
     .onClick(() => {
       this.getStore().selectReferenceLocation(idx);
     })
@@ -139,13 +141,16 @@ export struct ReferencesPanel {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
 
-        Button('×')
+        Button() {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(13)
+            .fontColor([this.getPalette().textSecondary])
+        }
           .type(ButtonType.Normal)
           .width(26)
           .height(26)
-          .fontSize(14)
+          .padding(0)
           .backgroundColor(Color.Transparent)
-          .fontColor(this.getPalette().textSecondary)
           .borderRadius(4)
           .onClick(() => {
             this.getStore().closeReferencesPanel();
@@ -185,6 +190,7 @@ export struct ReferencesPanel {
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
     }
     .width('100%')

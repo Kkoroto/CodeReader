@@ -1,4 +1,4 @@
-import { FlattenedTreeRow, ProjectDescriptor } from '../model/WorkspaceModels';
+import { FileTreeNode, FlattenedTreeRow, ProjectDescriptor } from '../model/WorkspaceModels';
 import {
   UI_KEY_ACTIVE_PROJECT,
   UI_KEY_ACTIVE_TAB_PATH,
@@ -8,7 +8,129 @@ import {
   WORKSPACE_REVISION_KEY,
   WorkspaceStore
 } from '../state/WorkspaceStore';
+import {
+  LOCAL_COLOR_ANIM,
+  LOCAL_STATE_ANIM,
+  createTreeRowExpandTransition
+} from '../theme/MotionTokens';
 import { THEME_COLOR_MODE_KEY, ThemePalette, getThemePalette } from '../theme/ThemeTokens';
+
+@Component
+struct FileTreeRowView {
+  @StorageLink(THEME_COLOR_MODE_KEY) colorMode: number = 0;
+  @StorageLink(UI_KEY_ACTIVE_TAB_PATH) activeTabRelPath: string = '';
+  @StorageLink(UI_KEY_TREE_HIGHLIGHT_PATH) treeHighlightPath: string = '';
+  @StorageLink(WORKSPACE_REVISION_KEY) @Watch('syncRowState') storeRevision: number = 0;
+  @Prop node: FileTreeNode;
+  @Prop isTouchCompact: boolean = false;
+  @State expanded: boolean = false;
+  @State loading: boolean = false;
+
+  private getStore(): WorkspaceStore {
+    return WorkspaceStore.getInstance();
+  }
+
+  private getPalette(): ThemePalette {
+    return getThemePalette(this.colorMode);
+  }
+
+  aboutToAppear(): void {
+    this.syncRowState();
+  }
+
+  syncRowState(): void {
+    if (!this.node.isDir) {
+      return;
+    }
+    const store: WorkspaceStore = this.getStore();
+    const nextExpanded: boolean = store.isTreeNodeExpanded(this.node.relPath);
+    const nextLoading: boolean = store.isTreeNodeLoading(this.node.relPath);
+    if (nextExpanded !== this.expanded) {
+      this.expanded = nextExpanded;
+    }
+    if (nextLoading !== this.loading) {
+      this.loading = nextLoading;
+    }
+  }
+
+  build() {
+    Row({ space: 4 }) {
+      // Depth indent guide spacer
+      if (this.node.depth > 0) {
+        Row()
+          .width(this.node.depth * 14)
+          .height('100%')
+          .border({ width: { right: 1 }, color: this.getPalette().borderSubtle })
+      }
+
+      if (this.node.isDir) {
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(12)
+          .fontColor([this.getPalette().textMuted])
+          .width(14)
+          .rotate({ angle: this.expanded ? 90 : 0 })
+          .animation(LOCAL_STATE_ANIM)
+
+        SymbolGlyph(this.expanded ? $r('sys.symbol.folder_fill') : $r('sys.symbol.folder'))
+          .fontSize(14)
+          .fontColor([this.getPalette().accentPrimary])
+          .width(16)
+      } else {
+        Blank().width(14)
+        SymbolGlyph($r('sys.symbol.doc_plaintext'))
+          .fontSize(14)
+          .fontColor([this.getPalette().textSecondary])
+          .width(16)
+      }
+
+      Text(this.node.name)
+        .fontSize(this.isTouchCompact ? 13 : 12)
+        .fontColor(
+          !this.node.isDir && this.activeTabRelPath === this.node.relPath
+            ? this.getPalette().textPrimary
+            : this.getPalette().textSecondary
+        )
+        .fontWeight(
+          !this.node.isDir && this.activeTabRelPath === this.node.relPath
+            ? FontWeight.Bold
+            : FontWeight.Normal
+        )
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+
+      if (this.node.isSymlink) {
+        Text('LNK')
+          .fontSize(9)
+          .fontColor(this.getPalette().textMuted)
+          .padding({ left: 3, right: 3 })
+          .border({ width: 1, color: this.getPalette().borderSubtle, radius: 3 })
+      }
+      if (this.loading) {
+        Text('...')
+          .fontSize(11)
+          .fontColor(this.getPalette().textMuted)
+      }
+    }
+    .width('100%')
+    .height(this.isTouchCompact ? 38 : 28)
+    .padding({ left: 8, right: 8 })
+    .backgroundColor(
+      !this.node.isDir &&
+      (this.activeTabRelPath === this.node.relPath || this.treeHighlightPath === this.node.relPath)
+        ? this.getPalette().highlightActiveLine
+        : Color.Transparent
+    )
+    .animation(LOCAL_COLOR_ANIM)
+    .onClick(() => {
+      if (this.node.isDir) {
+        this.getStore().toggleDirectoryNode(this.node);
+      } else {
+        this.getStore().openFileFromTree(this.node);
+      }
+    })
+  }
+}
 
 @Component
 export struct FileTreePanel {
@@ -130,95 +252,24 @@ export struct FileTreePanel {
         List({ scroller: this.treeScroller }) {
           ForEach(this.treeRows, (row: FlattenedTreeRow) => {
             ListItem() {
-              this.buildTreeRow(row);
+              FileTreeRowView({
+                node: row.node,
+                isTouchCompact: this.isTouchCompact
+              })
             }
-          }, (row: FlattenedTreeRow) => `${row.key}:${row.expanded}:${row.loading}:${this.activeTabRelPath === row.node.relPath}:${this.treeHighlightPath === row.node.relPath}`)
+            .transition(
+              row.node.depth > 0 ? createTreeRowExpandTransition() : TransitionEffect.IDENTITY
+            )
+          }, (row: FlattenedTreeRow) => row.key)
         }
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
     }
     .width('100%')
     .height('100%')
     .backgroundColor(this.getPalette().bgSidebar)
-  }
-
-  @Builder
-  private buildTreeRow(row: FlattenedTreeRow) {
-    Row({ space: 4 }) {
-      // Depth indent guide spacer
-      if (row.node.depth > 0) {
-        Row()
-          .width(row.node.depth * 14)
-          .height('100%')
-          .border({ width: { right: 1 }, color: this.getPalette().borderSubtle })
-      }
-
-      if (row.node.isDir) {
-        SymbolGlyph(
-          row.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right')
-        )
-          .fontSize(12)
-          .fontColor([this.getPalette().textMuted])
-          .width(14)
-
-        SymbolGlyph(row.expanded ? $r('sys.symbol.folder_fill') : $r('sys.symbol.folder'))
-          .fontSize(14)
-          .fontColor([this.getPalette().accentPrimary])
-          .width(16)
-      } else {
-        Blank().width(14)
-        SymbolGlyph($r('sys.symbol.doc_plaintext'))
-          .fontSize(14)
-          .fontColor([this.getPalette().textSecondary])
-          .width(16)
-      }
-
-      Text(row.node.name)
-        .fontSize(this.isTouchCompact ? 13 : 12)
-        .fontColor(
-          !row.node.isDir && this.activeTabRelPath === row.node.relPath
-            ? this.getPalette().textPrimary
-            : this.getPalette().textSecondary
-        )
-        .fontWeight(
-          !row.node.isDir && this.activeTabRelPath === row.node.relPath
-            ? FontWeight.Bold
-            : FontWeight.Normal
-        )
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-
-      if (row.node.isSymlink) {
-        Text('LNK')
-          .fontSize(9)
-          .fontColor(this.getPalette().textMuted)
-          .padding({ left: 3, right: 3 })
-          .border({ width: 1, color: this.getPalette().borderSubtle, radius: 3 })
-      }
-      if (row.loading) {
-        Text('...')
-          .fontSize(11)
-          .fontColor(this.getPalette().textMuted)
-      }
-    }
-    .width('100%')
-    .height(this.isTouchCompact ? 38 : 28)
-    .padding({ left: 8, right: 8 })
-    .backgroundColor(
-      !row.node.isDir &&
-      (this.activeTabRelPath === row.node.relPath || this.treeHighlightPath === row.node.relPath)
-        ? this.getPalette().highlightActiveLine
-        : Color.Transparent
-    )
-    .onClick(() => {
-      if (row.node.isDir) {
-        this.getStore().toggleDirectoryNode(row.node);
-      } else {
-        this.getStore().openFileFromTree(row.node);
-      }
-    })
   }
 }

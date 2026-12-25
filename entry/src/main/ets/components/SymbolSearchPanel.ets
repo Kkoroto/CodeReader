@@ -12,6 +12,11 @@ import {
   WorkspaceStore
 } from '../state/WorkspaceStore';
 import {
+  LOCAL_COLOR_ANIM,
+  createTopBannerTransition,
+  createTreeRowExpandTransition
+} from '../theme/MotionTokens';
+import {
   THEME_COLOR_MODE_KEY,
   ThemePalette,
   getSymbolKindBadgeColor,
@@ -185,6 +190,7 @@ export struct SymbolSearchPanel {
         .padding({ left: 8, right: 8, top: 6, bottom: 6 })
         .backgroundColor(this.getPalette().bannerWarnBg)
         .border({ width: { bottom: 1 }, color: this.getPalette().bannerWarnBorder })
+        .transition(createTopBannerTransition())
       }
 
       // Independent Search Entrance #3: Pure SQLite symbol query + Aa (ON by default)
@@ -232,6 +238,7 @@ export struct SymbolSearchPanel {
               : this.getPalette().borderSubtle,
             radius: 5
           })
+          .animation(LOCAL_COLOR_ANIM)
           .onClick(() => {
             this.getStore().toggleSymbolSearchCaseSensitive();
           })
@@ -268,6 +275,7 @@ export struct SymbolSearchPanel {
         .width('100%')
         .padding({ left: 10, right: 10, top: 6, bottom: 6 })
         .border({ width: { bottom: 1 }, color: this.getPalette().borderSubtle })
+        .transition(createTopBannerTransition())
       }
 
       // Results List or Empty Guidance
@@ -318,6 +326,7 @@ export struct SymbolSearchPanel {
               ListItem() {
                 this.buildSymbolRow(item);
               }
+              .transition(createTreeRowExpandTransition())
             },
             (item: SymbolSearchItemModel, idx: number) =>
               `sym:${idx}:${item.relPath}:${item.line}:${item.startCol}:${item.name}`
@@ -326,6 +335,7 @@ export struct SymbolSearchPanel {
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
     }
     .width('100%')

@@ -6,6 +6,11 @@ import {
 } from '../model/WorkspaceModels';
 import { UI_KEY_CANDIDATE_PICKER, WorkspaceStore } from '../state/WorkspaceStore';
 import {
+  createDialogCardTransition,
+  createModalOverlayShellTransition,
+  createModalScrimTransition
+} from '../theme/MotionTokens';
+import {
   THEME_COLOR_MODE_KEY,
   ThemePalette,
   getSymbolKindBadgeColor,
@@ -75,6 +80,7 @@ export struct CandidatePickerModal {
           .width('100%')
           .height('100%')
           .backgroundColor('#77000000')
+          .transition(createModalScrimTransition())
           .onClick(() => {
             this.getStore().closeCandidatePicker();
           })
@@ -91,13 +97,16 @@ export struct CandidatePickerModal {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
 
-            Button('×')
+            Button() {
+              SymbolGlyph($r('sys.symbol.xmark'))
+                .fontSize(14)
+                .fontColor([this.getPalette().textSecondary])
+            }
               .type(ButtonType.Normal)
               .width(28)
               .height(28)
-              .fontSize(15)
+              .padding(0)
               .backgroundColor(Color.Transparent)
-              .fontColor(this.getPalette().textSecondary)
               .borderRadius(4)
               .onClick(() => {
                 this.getStore().closeCandidatePicker();
@@ -137,12 +146,14 @@ export struct CandidatePickerModal {
           .width('100%')
           .constraintSize({ maxHeight: 360 })
           .scrollBar(BarState.Auto)
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         }
         .width('92%')
         .constraintSize({ maxWidth: 520 })
         .backgroundColor(this.getPalette().bgCard)
         .border({ width: 1, color: this.getPalette().borderSubtle, radius: 12 })
         .clip(true)
+        .transition(createDialogCardTransition())
         .onKeyEvent((event: KeyEvent): boolean => {
           if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
             this.getStore().closeCandidatePicker();
@@ -153,6 +164,7 @@ export struct CandidatePickerModal {
       }
       .width('100%')
       .height('100%')
+      .transition(createModalOverlayShellTransition())
     }
   }
 }

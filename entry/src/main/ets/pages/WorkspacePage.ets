@@ -44,6 +44,21 @@ import {
   UI_KEY_TOAST_MESSAGE,
   WorkspaceStore
 } from '../state/WorkspaceStore';
+import {
+  DURATION_LOCAL_MS,
+  LOCAL_COLOR_ANIM,
+  createBottomSheetTransition,
+  createDesktopSidebarTransition,
+  createHierarchyBaseTransition,
+  createHierarchyForwardTransition,
+  createLeftDrawerTransition,
+  createModalOverlayShellTransition,
+  createModalPageTransition,
+  createModalScrimTransition,
+  createPopoverMenuTransition,
+  createSidebarSectionTransition,
+  createToastTransition
+} from '../theme/MotionTokens';
 import { THEME_COLOR_MODE_KEY, ThemePalette, getThemePalette } from '../theme/ThemeTokens';
 
 @Entry
@@ -202,6 +217,7 @@ struct WorkspacePage {
         : Color.Transparent
     )
     .borderRadius(8)
+    .animation(LOCAL_COLOR_ANIM)
     .onClick(() => {
       this.onRailClick(section);
     })
@@ -209,27 +225,44 @@ struct WorkspacePage {
 
   @Builder
   private buildSidebarContent(isTouchCompact: boolean, showClose: boolean) {
-    if (this.activeSidebarSection === 'EXPLORER') {
-      FileTreePanel({
-        isTouchCompact: isTouchCompact,
-        showCloseDrawerBtn: showClose
-      })
-    } else if (this.activeSidebarSection === 'OUTLINE') {
-      OutlinePanel({
-        isTouchCompact: isTouchCompact,
-        showCloseDrawerBtn: showClose
-      })
-    } else if (this.activeSidebarSection === 'PROJECT_SEARCH') {
-      ProjectSearchPanel({
-        isTouchCompact: isTouchCompact,
-        showCloseDrawerBtn: showClose
-      })
-    } else {
-      SymbolSearchPanel({
-        isTouchCompact: isTouchCompact,
-        showCloseDrawerBtn: showClose
-      })
+    Stack() {
+      if (this.activeSidebarSection === 'EXPLORER') {
+        FileTreePanel({
+          isTouchCompact: isTouchCompact,
+          showCloseDrawerBtn: showClose
+        })
+          .width('100%')
+          .height('100%')
+          .transition(createSidebarSectionTransition())
+      } else if (this.activeSidebarSection === 'OUTLINE') {
+        OutlinePanel({
+          isTouchCompact: isTouchCompact,
+          showCloseDrawerBtn: showClose
+        })
+          .width('100%')
+          .height('100%')
+          .transition(createSidebarSectionTransition())
+      } else if (this.activeSidebarSection === 'PROJECT_SEARCH') {
+        ProjectSearchPanel({
+          isTouchCompact: isTouchCompact,
+          showCloseDrawerBtn: showClose
+        })
+          .width('100%')
+          .height('100%')
+          .transition(createSidebarSectionTransition())
+      } else {
+        SymbolSearchPanel({
+          isTouchCompact: isTouchCompact,
+          showCloseDrawerBtn: showClose
+        })
+          .width('100%')
+          .height('100%')
+          .transition(createSidebarSectionTransition())
+      }
     }
+    .width('100%')
+    .height('100%')
+    .clip(true)
   }
 
   @Builder
@@ -253,17 +286,20 @@ struct WorkspacePage {
 
       // M3 NavHistory Back [←], Forward [→], and [🕒 最近历史轨迹]
       Row({ space: 2 }) {
-        Button('←')
+        Button() {
+          SymbolGlyph($r('sys.symbol.arrow_left'))
+            .fontSize(15)
+            .fontColor([
+              this.navHistory.canGoBack
+                ? this.getPalette().textPrimary
+                : this.getPalette().textMuted
+            ])
+        }
           .type(ButtonType.Normal)
           .width(28)
           .height(28)
-          .fontSize(13)
+          .padding(0)
           .backgroundColor(this.getPalette().bgCard)
-          .fontColor(
-            this.navHistory.canGoBack
-              ? this.getPalette().textPrimary
-              : this.getPalette().textMuted
-          )
           .border({ width: 1, color: this.getPalette().borderSubtle, radius: 5 })
           .enabled(this.navHistory.canGoBack)
           .opacity(this.navHistory.canGoBack ? 1.0 : 0.45)
@@ -271,17 +307,20 @@ struct WorkspacePage {
             this.getStore().goBackHistory();
           })
 
-        Button('→')
+        Button() {
+          SymbolGlyph($r('sys.symbol.arrow_right'))
+            .fontSize(15)
+            .fontColor([
+              this.navHistory.canGoForward
+                ? this.getPalette().textPrimary
+                : this.getPalette().textMuted
+            ])
+        }
           .type(ButtonType.Normal)
           .width(28)
           .height(28)
-          .fontSize(13)
+          .padding(0)
           .backgroundColor(this.getPalette().bgCard)
-          .fontColor(
-            this.navHistory.canGoForward
-              ? this.getPalette().textPrimary
-              : this.getPalette().textMuted
-          )
           .border({ width: 1, color: this.getPalette().borderSubtle, radius: 5 })
           .enabled(this.navHistory.canGoForward)
           .opacity(this.navHistory.canGoForward ? 1.0 : 0.45)
@@ -311,6 +350,7 @@ struct WorkspacePage {
               : this.getPalette().borderSubtle,
             radius: 5
           })
+          .animation(LOCAL_COLOR_ANIM)
           .onClick(() => {
             this.getStore().toggleHistoryDropdown();
           })
@@ -468,6 +508,7 @@ struct WorkspacePage {
               : this.getPalette().borderSubtle,
             radius: 6
           })
+          .animation(LOCAL_COLOR_ANIM)
           .onClick(() => {
             this.getStore().toggleInFileSearch();
           })
@@ -497,6 +538,7 @@ struct WorkspacePage {
         )
         .fontColor(this.getPalette().textPrimary)
         .border({ width: 1, color: this.getPalette().borderSubtle, radius: 6 })
+        .animation(LOCAL_COLOR_ANIM)
         .onClick(() => {
           this.getStore().toggleSoftWrap();
         })
@@ -535,7 +577,17 @@ struct WorkspacePage {
 
   @Builder
   private buildCompactModalDrawer() {
-    Row() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      // Scrim to dismiss drawer
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .transition(createModalScrimTransition())
+        .onClick(() => {
+          this.getStore().setDrawerOpen(false);
+        })
+
       Column() {
         // 4 segmented tabs in Compact drawer: 文件树 | 大纲 | 项目搜索 | 符号搜索
         Row({ space: 4 }) {
@@ -558,12 +610,14 @@ struct WorkspacePage {
         // Bottom link to Projects & Sandbox Management
         Row() {
           Button('项目列表与沙箱存储管理')
+            .type(ButtonType.Normal)
             .width('100%')
             .height(38)
             .fontSize(12)
             .backgroundColor(this.getPalette().bgCard)
             .fontColor(this.getPalette().textPrimary)
             .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+            .borderRadius(8)
             .onClick(() => {
               const store: WorkspaceStore = this.getStore();
               store.drawerOpenOverlay = false;
@@ -581,18 +635,12 @@ struct WorkspacePage {
       .height('100%')
       .backgroundColor(this.getPalette().bgSidebar)
       .border({ width: { right: 1 }, color: this.getPalette().borderSubtle })
-
-      // Scrim to dismiss drawer
-      Column()
-        .layoutWeight(1)
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.getStore().setDrawerOpen(false);
-        })
+      .shadow({ radius: 20, color: '#55000000', offsetX: 4 })
+      .transition(createLeftDrawerTransition())
     }
     .width('100%')
     .height('100%')
+    .transition(createModalOverlayShellTransition())
   }
 
   @Builder
@@ -613,6 +661,7 @@ struct WorkspacePage {
           : this.getPalette().textSecondary
       )
       .borderRadius(6)
+      .animation(LOCAL_COLOR_ANIM)
       .onClick(() => {
         const store: WorkspaceStore = this.getStore();
         store.activeSidebarSection = targetSection;
@@ -656,13 +705,17 @@ struct WorkspacePage {
             .fontColor(this.getPalette().textPrimary)
             .layoutWeight(1)
 
-          Button('×')
+          Button() {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(12)
+              .fontColor([this.getPalette().textSecondary])
+          }
             .type(ButtonType.Normal)
-            .width(22)
-            .height(22)
-            .fontSize(12)
+            .width(24)
+            .height(24)
+            .padding(0)
             .backgroundColor(Color.Transparent)
-            .fontColor(this.getPalette().textSecondary)
+            .borderRadius(4)
             .onClick(() => {
               this.getStore().closeHistoryDropdown();
             })
@@ -736,6 +789,7 @@ struct WorkspacePage {
           .width('100%')
           .constraintSize({ maxHeight: 320 })
           .scrollBar(BarState.Auto)
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         }
       }
       .width(this.getBreakpoint() === 'COMPACT' ? '88%' : 300)
@@ -749,26 +803,37 @@ struct WorkspacePage {
       })
       .backgroundColor(this.getPalette().bgOverlayMenu)
       .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+      .shadow({ radius: 14, color: '#33000000', offsetY: 4 })
+      .transition(createPopoverMenuTransition())
     }
     .width('100%')
     .height('100%')
+    .transition(TransitionEffect.IDENTITY.animation({ duration: DURATION_LOCAL_MS }))
   }
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column() {
+      // Root Hierarchy Container: Stack allows Welcome <-> Project Workspace <-> Single-File Modal to cross-transition cleanly
+      Stack() {
         if (this.mode === 'SINGLE_FILE_MODAL') {
           // Single-file mode (REQ-OPEN-05): no file tree, no project/symbol search, no tab bar
-          this.buildSingleFileTopBar();
-          CodeViewportContainer()
-            .layoutWeight(1)
-            .width('100%')
+          Column() {
+            this.buildSingleFileTopBar();
+            CodeViewportContainer()
+              .layoutWeight(1)
+              .width('100%')
+          }
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.getPalette().bgCanvas)
+          .transition(createModalPageTransition())
         } else if (this.mode === 'WELCOME_IDLE') {
           WelcomeAndSandboxView({
             isCompact: this.getBreakpoint() === 'COMPACT'
           })
             .width('100%')
-            .layoutWeight(1)
+            .height('100%')
+            .transition(createHierarchyBaseTransition())
         } else {
           // PROJECT_ACTIVE: Responsive 3-tier layout
           Row() {
@@ -776,53 +841,69 @@ struct WorkspacePage {
               this.buildActivityRail();
             }
 
-            if (this.showSandboxViewInWelcome) {
-              WelcomeAndSandboxView({
-                isCompact: this.getBreakpoint() === 'COMPACT'
-              })
-                .layoutWeight(1)
-                .height('100%')
-            } else {
-              if (
-                this.getBreakpoint() === 'EXPANDED' &&
-                !this.sidebarCollapsedDesktop
-              ) {
-                Column() {
-                  this.buildSidebarContent(false, false);
-                }
-                .width(260)
-                .height('100%')
-                .border({ width: { right: 1 }, color: this.getPalette().borderSubtle })
-              }
-
-              Column() {
-                this.buildProjectTopToolbar();
-                TabBarView()
-                CodeViewportContainer()
-                  .layoutWeight(1)
+            Stack() {
+              if (this.showSandboxViewInWelcome) {
+                WelcomeAndSandboxView({
+                  isCompact: this.getBreakpoint() === 'COMPACT'
+                })
                   .width('100%')
+                  .height('100%')
+                  .transition(createHierarchyBaseTransition())
+              } else {
+                Row() {
+                  if (
+                    this.getBreakpoint() === 'EXPANDED' &&
+                    !this.sidebarCollapsedDesktop
+                  ) {
+                    Column() {
+                      this.buildSidebarContent(false, false);
+                    }
+                    .width(260)
+                    .height('100%')
+                    .border({ width: { right: 1 }, color: this.getPalette().borderSubtle })
+                    .transition(createDesktopSidebarTransition())
+                  }
 
-                if (
-                  this.referencesPanel.visible &&
-                  this.mode === 'PROJECT_ACTIVE' &&
-                  this.getBreakpoint() !== 'COMPACT'
-                ) {
-                  ReferencesPanel({ isCompact: false })
-                    .width('100%')
-                    .height(210)
+                  Column() {
+                    this.buildProjectTopToolbar();
+                    TabBarView()
+                    CodeViewportContainer()
+                      .layoutWeight(1)
+                      .width('100%')
+
+                    if (
+                      this.referencesPanel.visible &&
+                      this.mode === 'PROJECT_ACTIVE' &&
+                      this.getBreakpoint() !== 'COMPACT'
+                    ) {
+                      ReferencesPanel({ isCompact: false })
+                        .width('100%')
+                        .height(210)
+                        .transition(createBottomSheetTransition())
+                    }
+                  }
+                  .layoutWeight(1)
+                  .height('100%')
                 }
+                .width('100%')
+                .height('100%')
+                .transition(createHierarchyForwardTransition())
               }
-              .layoutWeight(1)
-              .height('100%')
             }
+            .layoutWeight(1)
+            .height('100%')
+            .clip(true)
           }
           .width('100%')
-          .layoutWeight(1)
+          .height('100%')
+          .backgroundColor(this.getPalette().bgCanvas)
+          .transition(createHierarchyForwardTransition())
         }
       }
       .width('100%')
       .height('100%')
       .backgroundColor(this.getPalette().bgCanvas)
+      .clip(true)
 
       // Medium / Compact Overlay Sidebar Drawer
       if (
@@ -835,24 +916,29 @@ struct WorkspacePage {
           this.buildCompactModalDrawer();
         } else {
           // MEDIUM overlay drawer (260vp + scrim)
-          Row() {
+          Stack({ alignContent: Alignment.TopStart }) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundColor('#55000000')
+              .transition(createModalScrimTransition())
+              .onClick(() => {
+                this.getStore().setDrawerOpen(false);
+              })
+
             Column() {
               this.buildSidebarContent(true, true);
             }
             .width(260)
             .height('100%')
+            .backgroundColor(this.getPalette().bgSidebar)
             .border({ width: { right: 1 }, color: this.getPalette().borderSubtle })
-
-            Column()
-              .layoutWeight(1)
-              .height('100%')
-              .backgroundColor('#55000000')
-              .onClick(() => {
-                this.getStore().setDrawerOpen(false);
-              })
+            .shadow({ radius: 20, color: '#44000000', offsetX: 4 })
+            .transition(createLeftDrawerTransition())
           }
           .width('100%')
           .height('100%')
+          .transition(createModalOverlayShellTransition())
         }
       }
 
@@ -870,6 +956,7 @@ struct WorkspacePage {
         .width('100%')
         .height('46%')
         .shadow({ radius: 16, color: '#44000000', offsetY: -2 })
+        .transition(createBottomSheetTransition())
       }
 
       // Floating NavHistory Trajectory Dropdown Overlay (AT-HIST-01)
@@ -894,13 +981,17 @@ struct WorkspacePage {
             .layoutWeight(1)
             .maxLines(3)
 
-          Button('×')
+          Button() {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(13)
+              .fontColor([this.getPalette().textSecondary])
+          }
             .type(ButtonType.Normal)
             .width(24)
             .height(24)
-            .fontSize(13)
+            .padding(0)
             .backgroundColor(Color.Transparent)
-            .fontColor(this.getPalette().textSecondary)
+            .borderRadius(4)
             .onClick(() => {
               this.getStore().dismissToast();
             })
@@ -920,6 +1011,11 @@ struct WorkspacePage {
             ? this.getPalette().bannerDangerBorder
             : this.getPalette().borderSubtle,
           radius: 8
+        })
+        .shadow({ radius: 12, color: '#33000000', offsetY: 3 })
+        .transition(createToastTransition())
+        .onClick(() => {
+          this.getStore().dismissToast();
         })
       }
 

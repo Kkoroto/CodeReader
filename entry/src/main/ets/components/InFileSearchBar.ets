@@ -1,6 +1,10 @@
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import { InFileSearchState } from '../model/WorkspaceModels';
 import { UI_KEY_IN_FILE_SEARCH, WorkspaceStore } from '../state/WorkspaceStore';
+import {
+  DURATION_LOCAL_OPACITY_MS,
+  LOCAL_COLOR_ANIM
+} from '../theme/MotionTokens';
 import { THEME_COLOR_MODE_KEY, ThemePalette, getThemePalette } from '../theme/ThemeTokens';
 
 @Component
@@ -79,6 +83,7 @@ export struct InFileSearchBar {
             : this.getPalette().borderSubtle,
           radius: 5
         })
+        .animation(LOCAL_COLOR_ANIM)
         .onClick(() => {
           this.getStore().toggleInFileSearchCaseSensitive();
         })
@@ -94,6 +99,12 @@ export struct InFileSearchBar {
           .constraintSize({ minWidth: 50 })
           .textAlign(TextAlign.Center)
           .maxLines(1)
+          .transition(
+            TransitionEffect.OPACITY.animation({
+              duration: DURATION_LOCAL_OPACITY_MS,
+              curve: Curve.Friction
+            })
+          )
       }
 
       Button() {
@@ -153,6 +164,7 @@ export struct InFileSearchBar {
     .padding({ left: 8, right: 6, top: 6, bottom: 6 })
     .backgroundColor(this.getPalette().bgOverlayMenu)
     .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+    .shadow({ radius: 14, color: '#33000000', offsetY: 4 })
     .onKeyEvent((event: KeyEvent): boolean => {
       if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
         this.getStore().closeInFileSearch();

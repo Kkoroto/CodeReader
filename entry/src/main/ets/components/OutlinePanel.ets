@@ -1,15 +1,197 @@
 import {
   DocumentMetaModel,
   DocumentStructureModel,
-  FlattenedOutlineRow
+  FlattenedOutlineRow,
+  OutlineNodeModel
 } from '../model/WorkspaceModels';
 import {
   UI_KEY_ACTIVE_DOC_META,
   UI_KEY_ACTIVE_DOC_STRUCTURE,
   UI_KEY_OUTLINE_ROWS,
+  WORKSPACE_REVISION_KEY,
   WorkspaceStore
 } from '../state/WorkspaceStore';
+import {
+  LOCAL_COLOR_ANIM,
+  LOCAL_STATE_ANIM,
+  createTopBannerTransition,
+  createTreeRowExpandTransition
+} from '../theme/MotionTokens';
 import { THEME_COLOR_MODE_KEY, ThemePalette, getThemePalette } from '../theme/ThemeTokens';
+
+function getOutlineKindBadgeText(kind: string): string {
+  const upper: string = kind.toUpperCase();
+  if (upper === 'CLASS') {
+    return '[C]';
+  }
+  if (upper === 'INTERFACE') {
+    return '[I]';
+  }
+  if (upper === 'STRUCT') {
+    return '[S]';
+  }
+  if (upper === 'ENUM') {
+    return '[E]';
+  }
+  if (upper === 'METHOD') {
+    return '[M]';
+  }
+  if (upper === 'FUNCTION') {
+    return '[F]';
+  }
+  if (upper === 'PROPERTY' || upper === 'FIELD') {
+    return '[P]';
+  }
+  if (upper === 'EVENT') {
+    return '[⚡]';
+  }
+  if (upper === 'JSON_OBJECT' || upper === 'OBJECT') {
+    return '[{}]';
+  }
+  if (upper === 'JSON_ARRAY' || upper === 'ARRAY') {
+    return '[]';
+  }
+  if (upper === 'JSON_KEY' || upper === 'KEY' || upper === 'PAIR') {
+    return '[K]';
+  }
+  if (upper === 'NAMESPACE' || upper === 'MODULE' || upper === 'PACKAGE') {
+    return '[N]';
+  }
+  return '[•]';
+}
+
+function getOutlineKindBadgeColor(kind: string, palette: ThemePalette): string {
+  const upper: string = kind.toUpperCase();
+  if (
+    upper === 'CLASS' ||
+    upper === 'STRUCT' ||
+    upper === 'INTERFACE' ||
+    upper === 'ENUM' ||
+    upper === 'JSON_OBJECT' ||
+    upper === 'OBJECT'
+  ) {
+    return palette.accentPrimary;
+  }
+  if (upper === 'METHOD' || upper === 'FUNCTION' || upper === 'JSON_ARRAY' || upper === 'ARRAY') {
+    return palette.badgeSandboxText;
+  }
+  if (upper === 'EVENT' || upper === 'PROPERTY' || upper === 'FIELD' || upper === 'JSON_KEY') {
+    return palette.badgeInPlaceText;
+  }
+  return palette.textSecondary;
+}
+
+@Component
+struct OutlineRowView {
+  @StorageLink(THEME_COLOR_MODE_KEY) colorMode: number = 0;
+  @StorageLink(WORKSPACE_REVISION_KEY) @Watch('syncRowState') storeRevision: number = 0;
+  @Prop node: OutlineNodeModel;
+  @Prop depth: number = 0;
+  @Prop hasChildren: boolean = false;
+  @Prop isTouchCompact: boolean = false;
+  @State expanded: boolean = true;
+  @State isActive: boolean = false;
+
+  private getStore(): WorkspaceStore {
+    return WorkspaceStore.getInstance();
+  }
+
+  private getPalette(): ThemePalette {
+    return getThemePalette(this.colorMode);
+  }
+
+  aboutToAppear(): void {
+    this.syncRowState();
+  }
+
+  syncRowState(): void {
+    const store: WorkspaceStore = this.getStore();
+    if (this.hasChildren) {
+      const nextExpanded: boolean = store.isOutlineNodeExpanded(this.node.id);
+      if (nextExpanded !== this.expanded) {
+        this.expanded = nextExpanded;
+      }
+    }
+    const nextActive: boolean = store.getActiveOutlineNodeId() === this.node.id;
+    if (nextActive !== this.isActive) {
+      this.isActive = nextActive;
+    }
+  }
+
+  build() {
+    Row({ space: 5 }) {
+      if (this.depth > 0) {
+        Blank().width(this.depth * 12)
+      }
+
+      if (this.hasChildren) {
+        Button() {
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(11)
+            .fontColor([this.getPalette().textMuted])
+            .rotate({ angle: this.expanded ? 90 : 0 })
+            .animation(LOCAL_STATE_ANIM)
+        }
+        .type(ButtonType.Normal)
+        .width(18)
+        .height(22)
+        .padding(0)
+        .backgroundColor(Color.Transparent)
+        .borderRadius(4)
+        .onClick(() => {
+          this.getStore().toggleOutlineNodeExpanded(this.node.id);
+        })
+      } else {
+        Blank().width(18)
+      }
+
+      Row({ space: 5 }) {
+        Text(getOutlineKindBadgeText(this.node.kind))
+          .fontSize(10)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(getOutlineKindBadgeColor(this.node.kind, this.getPalette()))
+          .width(24)
+
+        Text(this.node.name.length > 0 ? this.node.name : '(anonymous)')
+          .fontSize(this.isTouchCompact ? 13 : 12)
+          .fontColor(this.isActive ? this.getPalette().textPrimary : this.getPalette().textSecondary)
+          .fontWeight(this.isActive ? FontWeight.Bold : FontWeight.Normal)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+        if (this.node.detail.length > 0) {
+          Text(this.node.detail)
+            .fontSize(11)
+            .fontColor(this.getPalette().textMuted)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        } else {
+          Blank()
+        }
+
+        Text(`:L${this.node.startLine}`)
+          .fontSize(10)
+          .fontColor(this.isActive ? this.getPalette().accentPrimary : this.getPalette().textMuted)
+      }
+      .layoutWeight(1)
+      .height('100%')
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => {
+        this.getStore().jumpToOutlineNode(this.node);
+      })
+    }
+    .width('100%')
+    .height(this.isTouchCompact ? 38 : 28)
+    .padding({ left: 6, right: 8 })
+    .backgroundColor(this.isActive ? this.getPalette().highlightActiveLine : Color.Transparent)
+    .border({
+      width: { left: this.isActive ? 2 : 0 },
+      color: this.getPalette().accentPrimary
+    })
+    .animation(LOCAL_COLOR_ANIM)
+  }
+}
 
 @Component
 export struct OutlinePanel {
@@ -44,68 +226,6 @@ export struct OutlinePanel {
     this.lastScrolledActiveKey = '';
   }
 
-  private getKindBadgeText(kind: string): string {
-    const upper: string = kind.toUpperCase();
-    if (upper === 'CLASS') {
-      return '[C]';
-    }
-    if (upper === 'INTERFACE') {
-      return '[I]';
-    }
-    if (upper === 'STRUCT') {
-      return '[S]';
-    }
-    if (upper === 'ENUM') {
-      return '[E]';
-    }
-    if (upper === 'METHOD') {
-      return '[M]';
-    }
-    if (upper === 'FUNCTION') {
-      return '[F]';
-    }
-    if (upper === 'PROPERTY' || upper === 'FIELD') {
-      return '[P]';
-    }
-    if (upper === 'EVENT') {
-      return '[⚡]';
-    }
-    if (upper === 'JSON_OBJECT' || upper === 'OBJECT') {
-      return '[{}]';
-    }
-    if (upper === 'JSON_ARRAY' || upper === 'ARRAY') {
-      return '[]';
-    }
-    if (upper === 'JSON_KEY' || upper === 'KEY' || upper === 'PAIR') {
-      return '[K]';
-    }
-    if (upper === 'NAMESPACE' || upper === 'MODULE' || upper === 'PACKAGE') {
-      return '[N]';
-    }
-    return '[•]';
-  }
-
-  private getKindBadgeColor(kind: string, palette: ThemePalette): string {
-    const upper: string = kind.toUpperCase();
-    if (
-      upper === 'CLASS' ||
-      upper === 'STRUCT' ||
-      upper === 'INTERFACE' ||
-      upper === 'ENUM' ||
-      upper === 'JSON_OBJECT' ||
-      upper === 'OBJECT'
-    ) {
-      return palette.accentPrimary;
-    }
-    if (upper === 'METHOD' || upper === 'FUNCTION' || upper === 'JSON_ARRAY' || upper === 'ARRAY') {
-      return palette.badgeSandboxText;
-    }
-    if (upper === 'EVENT' || upper === 'PROPERTY' || upper === 'FIELD' || upper === 'JSON_KEY') {
-      return palette.badgeInPlaceText;
-    }
-    return palette.textSecondary;
-  }
-
   @Builder
   private buildEmptyState(message: string) {
     Column() {
@@ -120,79 +240,6 @@ export struct OutlinePanel {
     .padding(20)
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
-  }
-
-  @Builder
-  private buildOutlineRow(row: FlattenedOutlineRow) {
-    Row({ space: 5 }) {
-      if (row.depth > 0) {
-        Blank().width(row.depth * 12)
-      }
-
-      if (row.hasChildren) {
-        Button() {
-          SymbolGlyph(
-            row.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right')
-          )
-            .fontSize(11)
-            .fontColor([this.getPalette().textMuted])
-        }
-        .type(ButtonType.Normal)
-        .width(18)
-        .height(22)
-        .backgroundColor(Color.Transparent)
-        .borderRadius(4)
-        .onClick(() => {
-          this.getStore().toggleOutlineNodeExpanded(row.node.id);
-        })
-      } else {
-        Blank().width(18)
-      }
-
-      Row({ space: 5 }) {
-        Text(this.getKindBadgeText(row.node.kind))
-          .fontSize(10)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.getKindBadgeColor(row.node.kind, this.getPalette()))
-          .width(24)
-
-        Text(row.node.name.length > 0 ? row.node.name : '(anonymous)')
-          .fontSize(this.isTouchCompact ? 13 : 12)
-          .fontColor(row.isActive ? this.getPalette().textPrimary : this.getPalette().textSecondary)
-          .fontWeight(row.isActive ? FontWeight.Bold : FontWeight.Normal)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-        if (row.node.detail.length > 0) {
-          Text(row.node.detail)
-            .fontSize(11)
-            .fontColor(this.getPalette().textMuted)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-        } else {
-          Blank()
-        }
-
-        Text(`:L${row.node.startLine}`)
-          .fontSize(10)
-          .fontColor(row.isActive ? this.getPalette().accentPrimary : this.getPalette().textMuted)
-      }
-      .layoutWeight(1)
-      .height('100%')
-      .alignItems(VerticalAlign.Center)
-      .onClick(() => {
-        this.getStore().jumpToOutlineNode(row.node);
-      })
-    }
-    .width('100%')
-    .height(this.isTouchCompact ? 38 : 28)
-    .padding({ left: 6, right: 8 })
-    .backgroundColor(row.isActive ? this.getPalette().highlightActiveLine : Color.Transparent)
-    .border({
-      width: { left: row.isActive ? 2 : 0 },
-      color: this.getPalette().accentPrimary
-    })
   }
 
   @Builder
@@ -230,18 +277,28 @@ export struct OutlinePanel {
           .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .backgroundColor(this.getPalette().bannerWarnBg)
           .border({ width: { bottom: 1 }, color: this.getPalette().bannerWarnBorder })
+          .transition(createTopBannerTransition())
         }
 
         List({ scroller: this.outlineScroller }) {
           ForEach(this.outlineRows, (row: FlattenedOutlineRow) => {
             ListItem() {
-              this.buildOutlineRow(row);
+              OutlineRowView({
+                node: row.node,
+                depth: row.depth,
+                hasChildren: row.hasChildren,
+                isTouchCompact: this.isTouchCompact
+              })
             }
-          }, (row: FlattenedOutlineRow) => `${row.key}:${row.expanded}:${row.isActive}`)
+            .transition(
+              row.depth > 0 ? createTreeRowExpandTransition() : TransitionEffect.IDENTITY
+            )
+          }, (row: FlattenedOutlineRow) => row.key)
         }
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
       .width('100%')
       .layoutWeight(1)

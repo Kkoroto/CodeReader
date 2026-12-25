@@ -3,7 +3,18 @@ import {
   ProjectSearchMatchItem,
   ProjectSearchState
 } from '../model/WorkspaceModels';
-import { UI_KEY_PROJECT_SEARCH, WorkspaceStore } from '../state/WorkspaceStore';
+import {
+  UI_KEY_PROJECT_SEARCH,
+  WORKSPACE_REVISION_KEY,
+  WorkspaceStore
+} from '../state/WorkspaceStore';
+import {
+  LOCAL_COLOR_ANIM,
+  LOCAL_STATE_ANIM,
+  createAccordionContentTransition,
+  createTopBannerTransition,
+  createTreeRowExpandTransition
+} from '../theme/MotionTokens';
 import { THEME_COLOR_MODE_KEY, ThemePalette, getThemePalette } from '../theme/ThemeTokens';
 
 interface ProjectSearchDisplayRow {
@@ -13,6 +24,83 @@ interface ProjectSearchDisplayRow {
   expanded: boolean;
   matchCount: number;
   matchItem: ProjectSearchMatchItem | null;
+}
+
+@Component
+struct ProjectSearchGroupHeaderView {
+  @StorageLink(THEME_COLOR_MODE_KEY) colorMode: number = 0;
+  @StorageLink(WORKSPACE_REVISION_KEY) @Watch('syncGroupState') storeRevision: number = 0;
+  @Prop relPath: string = '';
+  @Prop initialExpanded: boolean = true;
+  @Prop initialMatchCount: number = 0;
+  @Prop isTouchCompact: boolean = false;
+  @State expanded: boolean = true;
+  @State matchCount: number = 0;
+
+  private getStore(): WorkspaceStore {
+    return WorkspaceStore.getInstance();
+  }
+
+  private getPalette(): ThemePalette {
+    return getThemePalette(this.colorMode);
+  }
+
+  aboutToAppear(): void {
+    this.expanded = this.initialExpanded;
+    this.matchCount = this.initialMatchCount;
+    this.syncGroupState();
+  }
+
+  syncGroupState(): void {
+    const store: WorkspaceStore = this.getStore();
+    const nextExpanded: boolean = store.isProjectSearchGroupExpanded(this.relPath);
+    const nextCount: number = store.getProjectSearchGroupMatchCount(this.relPath);
+    if (nextExpanded !== this.expanded) {
+      this.expanded = nextExpanded;
+    }
+    if (nextCount > 0 && nextCount !== this.matchCount) {
+      this.matchCount = nextCount;
+    }
+  }
+
+  build() {
+    Row({ space: 5 }) {
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(11)
+        .fontColor([this.getPalette().textMuted])
+        .width(14)
+        .rotate({ angle: this.expanded ? 90 : 0 })
+        .animation(LOCAL_STATE_ANIM)
+
+      SymbolGlyph($r('sys.symbol.doc_plaintext'))
+        .fontSize(13)
+        .fontColor([this.getPalette().accentPrimary])
+        .width(15)
+
+      Text(this.relPath)
+        .fontSize(this.isTouchCompact ? 12 : 11)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.getPalette().textPrimary)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+
+      Text(`${this.matchCount}`)
+        .fontSize(10)
+        .fontColor(this.getPalette().textSecondary)
+        .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+        .backgroundColor(this.getPalette().bgCard)
+        .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+    }
+    .width('100%')
+    .height(this.isTouchCompact ? 34 : 26)
+    .padding({ left: 8, right: 8 })
+    .backgroundColor(this.getPalette().bgRailAndTabbar)
+    .border({ width: { bottom: 1 }, color: this.getPalette().borderSubtle })
+    .onClick(() => {
+      this.getStore().toggleProjectSearchGroupExpanded(this.relPath);
+    })
+  }
 }
 
 @Component
@@ -55,7 +143,7 @@ export struct ProjectSearchPanel {
     for (let i = 0; i < search.groups.length; i++) {
       const grp: ProjectSearchFileGroup = search.groups[i];
       out.push({
-        key: `hdr:${grp.relPath}:${grp.expanded}:${grp.matches.length}`,
+        key: `hdr:${grp.relPath}`,
         isHeader: true,
         relPath: grp.relPath,
         expanded: grp.expanded,
@@ -108,46 +196,6 @@ export struct ProjectSearchPanel {
     }
     const base: string = `共 ${search.totalMatches} 个结果（分布在 ${search.matchedFiles} 个文件中）`;
     return search.truncated ? `${base} · 已达上限截断` : base;
-  }
-
-  @Builder
-  private buildGroupHeaderRow(row: ProjectSearchDisplayRow) {
-    Row({ space: 5 }) {
-      SymbolGlyph(
-        row.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right')
-      )
-        .fontSize(11)
-        .fontColor([this.getPalette().textMuted])
-        .width(14)
-
-      SymbolGlyph($r('sys.symbol.doc_plaintext'))
-        .fontSize(13)
-        .fontColor([this.getPalette().accentPrimary])
-        .width(15)
-
-      Text(row.relPath)
-        .fontSize(this.isTouchCompact ? 12 : 11)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.getPalette().textPrimary)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-
-      Text(`${row.matchCount}`)
-        .fontSize(10)
-        .fontColor(this.getPalette().textSecondary)
-        .padding({ left: 6, right: 6, top: 1, bottom: 1 })
-        .backgroundColor(this.getPalette().bgCard)
-        .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
-    }
-    .width('100%')
-    .height(this.isTouchCompact ? 34 : 26)
-    .padding({ left: 8, right: 8 })
-    .backgroundColor(this.getPalette().bgRailAndTabbar)
-    .border({ width: { bottom: 1 }, color: this.getPalette().borderSubtle })
-    .onClick(() => {
-      this.getStore().toggleProjectSearchGroupExpanded(row.relPath);
-    })
   }
 
   @Builder
@@ -259,6 +307,7 @@ export struct ProjectSearchPanel {
                 : this.getPalette().borderSubtle,
               radius: 5
             })
+            .animation(LOCAL_COLOR_ANIM)
             .onClick(() => {
               this.getStore().toggleProjectSearchCaseSensitive();
             })
@@ -351,6 +400,7 @@ export struct ProjectSearchPanel {
                 : this.getPalette().textPrimary
             )
             .border({ width: 1, color: this.getPalette().borderSubtle, radius: 5 })
+            .animation(LOCAL_COLOR_ANIM)
             .onClick(() => {
               this.getStore().toggleProjectSearchSubDirPicker();
             })
@@ -409,11 +459,13 @@ export struct ProjectSearchPanel {
               .width('100%')
               .constraintSize({ maxHeight: 140 })
               .scrollBar(BarState.Auto)
+              .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
             }
           }
           .width('100%')
           .backgroundColor(this.getPalette().bgCard)
           .border({ width: 1, color: this.getPalette().borderSubtle, radius: 6 })
+          .transition(createAccordionContentTransition())
         }
       }
       .width('100%')
@@ -459,6 +511,7 @@ export struct ProjectSearchPanel {
         .padding({ left: 8, right: 8, top: 6, bottom: 6 })
         .backgroundColor(this.getPalette().bannerInfoBg)
         .border({ width: { bottom: 1 }, color: this.getPalette().bannerInfoBorder })
+        .transition(createTopBannerTransition())
       }
 
       // Results Summary
@@ -481,6 +534,7 @@ export struct ProjectSearchPanel {
         .width('100%')
         .padding({ left: 10, right: 10, top: 6, bottom: 6 })
         .border({ width: { bottom: 1 }, color: this.getPalette().borderSubtle })
+        .transition(createTopBannerTransition())
       }
 
       // Results List or Empty Guidance
@@ -524,11 +578,19 @@ export struct ProjectSearchPanel {
             (row: ProjectSearchDisplayRow) => {
               ListItem() {
                 if (row.isHeader) {
-                  this.buildGroupHeaderRow(row);
+                  ProjectSearchGroupHeaderView({
+                    relPath: row.relPath,
+                    initialExpanded: row.expanded,
+                    initialMatchCount: row.matchCount,
+                    isTouchCompact: this.isTouchCompact
+                  })
                 } else if (row.matchItem !== null) {
                   this.buildMatchRow(row.matchItem);
                 }
               }
+              .transition(
+                !row.isHeader ? createTreeRowExpandTransition() : TransitionEffect.IDENTITY
+              )
             },
             (row: ProjectSearchDisplayRow) => row.key
           )
@@ -536,6 +598,7 @@ export struct ProjectSearchPanel {
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
     }
     .width('100%')

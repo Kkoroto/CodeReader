@@ -631,6 +631,7 @@ CachedLineTypography::CachedLineTypography(CachedLineTypography&& other) noexcep
     : code_typo(other.code_typo),
       gutter_typo(other.gutter_typo),
       row_height_px(other.row_height_px),
+      line_max_width_px(other.line_max_width_px),
       window_start_char_col(other.window_start_char_col),
       window_end_char_col(other.window_end_char_col),
       window_prefix_px(other.window_prefix_px),
@@ -645,6 +646,7 @@ CachedLineTypography& CachedLineTypography::operator=(CachedLineTypography&& oth
         code_typo = other.code_typo;
         gutter_typo = other.gutter_typo;
         row_height_px = other.row_height_px;
+        line_max_width_px = other.line_max_width_px;
         window_start_char_col = other.window_start_char_col;
         window_end_char_col = other.window_end_char_col;
         window_prefix_px = other.window_prefix_px;
@@ -788,6 +790,225 @@ void CodeDisplayCanvas::StopFlingLocked() {
     touch_velocity_samples_.clear();
 }
 
+void CodeDisplayCanvas::ResetOverscrollLocked() {
+    overscroll_x_px_ = 0.0;
+    overscroll_y_px_ = 0.0;
+    spring_vx_px_per_sec_ = 0.0;
+    spring_vy_px_per_sec_ = 0.0;
+    spring_active_ = false;
+}
+
+bool CodeDisplayCanvas::HasOverscrollLocked() const {
+    return std::abs(overscroll_x_px_) > 0.35 || std::abs(overscroll_y_px_) > 0.35;
+}
+
+double CodeDisplayCanvas::ComputeMaxScrollXLocked() const {
+    if (soft_wrap_ || !doc_ || doc_->TotalLines() == 0) {
+        return 0.0;
+    }
+    const double code_x_base = gutter_width_px_ + 8.0;
+    const double code_viewport_w = std::max(80.0, static_cast<double>(width_px_) - code_x_base - 8.0);
+    const double right_pad = 40.0 * density_px_per_vp_;
+    return std::max(0.0, max_measured_line_width_px_ + right_pad - code_viewport_w);
+}
+
+double CodeDisplayCanvas::ComputeAvailableDownScrollPxLocked(double code_viewport_w, double max_needed_px) {
+    if (!doc_ || doc_->TotalLines() == 0 || height_px_ == 0) {
+        return 0.0;
+    }
+    const bool has_folds = (fold_map_.TotalPhysicalLines() == doc_->TotalLines() &&
+                            !fold_map_.CollapsedRanges().empty());
+    const uint32_t vis_count = has_folds ? std::max<uint32_t>(1, fold_map_.VisibleRowCount())
+                                         : doc_->TotalLines();
+    const uint32_t cur_vis = has_folds ? fold_map_.PhysicalLine0ToVisibleRow(top_line_idx_) : top_line_idx_;
+    const double vp_h = static_cast<double>(height_px_);
+    const double approx_h = std::max(16.0, font_size_px_ * 1.35);
+    const double bottom_pad = std::min(vp_h * 0.15, std::max(24.0 * density_px_per_vp_, approx_h * 1.5));
+    const double stop_threshold = vp_h + std::max(0.0, max_needed_px) + approx_h * 2.0;
+
+    if (!soft_wrap_ && vis_count > cur_vis) {
+        const uint32_t remaining_lines = vis_count - cur_vis;
+        if (static_cast<double>(remaining_lines) * approx_h > stop_threshold + top_line_sub_px_ + approx_h * 4.0) {
+            return max_needed_px + 1.0;
+        }
+    }
+
+    double accum = -top_line_sub_px_;
+    for (uint32_t vis = cur_vis; vis < vis_count; ++vis) {
+        uint32_t phys = has_folds ? fold_map_.VisibleRowToPhysicalLine0(vis) : vis;
+        accum += GetLineRowHeightLocked(phys, code_viewport_w);
+        if (accum >= stop_threshold) {
+            return max_needed_px + 1.0;
+        }
+    }
+    const double avail = (accum + bottom_pad) - vp_h;
+    return std::max(0.0, avail);
+}
+
+double CodeDisplayCanvas::ScrollVerticalWithOverflowLocked(double delta_y_px) {
+    if (!doc_ || doc_->TotalLines() == 0 || std::abs(delta_y_px) < 1e-6) {
+        return 0.0;
+    }
+    const bool has_folds = (fold_map_.TotalPhysicalLines() == doc_->TotalLines() &&
+                            !fold_map_.CollapsedRanges().empty());
+    const double approx_h = std::max(16.0, font_size_px_ * 1.35);
+    const double code_viewport_w = std::max(80.0, static_cast<double>(width_px_) - gutter_width_px_ - 16.0);
+    uint32_t cur_vis = has_folds ? fold_map_.PhysicalLine0ToVisibleRow(top_line_idx_) : top_line_idx_;
+
+    if (delta_y_px < 0.0) {
+        if (cur_vis == 0 && top_line_sub_px_ <= 1e-4) {
+            return delta_y_px;
+        }
+        if (!soft_wrap_ && std::abs(delta_y_px) > approx_h * 32.0 && cur_vis > 0) {
+            int64_t want_rows = static_cast<int64_t>(-delta_y_px / approx_h);
+            int64_t take_rows = std::min<int64_t>(want_rows, static_cast<int64_t>(cur_vis));
+            cur_vis -= static_cast<uint32_t>(take_rows);
+            top_line_idx_ = has_folds ? fold_map_.VisibleRowToPhysicalLine0(cur_vis) : cur_vis;
+            delta_y_px += static_cast<double>(take_rows) * approx_h;
+        }
+        top_line_sub_px_ += delta_y_px;
+        uint32_t guard = 0;
+        while (top_line_sub_px_ < 0.0 && guard++ < 512) {
+            if (cur_vis == 0) {
+                double overflow = top_line_sub_px_;
+                top_line_sub_px_ = 0.0;
+                ClampScrollLocked();
+                return overflow;
+            }
+            cur_vis--;
+            top_line_idx_ = has_folds ? fold_map_.VisibleRowToPhysicalLine0(cur_vis) : cur_vis;
+            top_line_sub_px_ += GetLineRowHeightLocked(top_line_idx_, code_viewport_w);
+        }
+        ClampScrollLocked();
+        return 0.0;
+    }
+
+    const double avail_down = ComputeAvailableDownScrollPxLocked(code_viewport_w, delta_y_px);
+    if (avail_down <= 1e-4) {
+        return delta_y_px;
+    }
+    const double consume = std::min(delta_y_px, avail_down);
+    const double overflow = delta_y_px - consume;
+    ScrollVerticalLocked(consume);
+    return overflow;
+}
+
+double CodeDisplayCanvas::ScrollHorizontalWithOverflowLocked(double delta_x_px) {
+    if (!doc_ || doc_->TotalLines() == 0 || std::abs(delta_x_px) < 1e-6) {
+        return 0.0;
+    }
+    if (soft_wrap_) {
+        scroll_x_px_ = 0.0;
+        return delta_x_px;
+    }
+    const double max_x = ComputeMaxScrollXLocked();
+    if (delta_x_px < 0.0) {
+        const double target = scroll_x_px_ + delta_x_px;
+        if (target < 0.0) {
+            scroll_x_px_ = 0.0;
+            return target;
+        }
+        scroll_x_px_ = target;
+        return 0.0;
+    }
+    const double target = scroll_x_px_ + delta_x_px;
+    if (target > max_x) {
+        if (scroll_x_px_ < max_x) {
+            scroll_x_px_ = max_x;
+            return target - max_x;
+        }
+        return delta_x_px;
+    }
+    scroll_x_px_ = target;
+    return 0.0;
+}
+
+void CodeDisplayCanvas::ApplyTouchPanDeltaLocked(double finger_dx_px, double finger_dy_px) {
+    if (!doc_ || doc_->TotalLines() == 0) {
+        return;
+    }
+    const double vp_h = std::max(160.0, static_cast<double>(height_px_));
+    const double vp_w = std::max(160.0, static_cast<double>(width_px_) - gutter_width_px_);
+    const double max_pull_y = std::min(vp_h * 0.26, 150.0 * density_px_per_vp_);
+    const double max_pull_x = std::min(vp_w * 0.28, 120.0 * density_px_per_vp_);
+
+    auto apply_axis = [](double& overscroll, double finger_delta, double max_pull, bool allow_new_overscroll, auto scroll_fn) {
+        if (std::abs(finger_delta) < 1e-6) {
+            return;
+        }
+        // Moving back toward 0 while overscrolled tracks finger 1:1 (no resistance when returning)
+        if (overscroll != 0.0 && ((overscroll > 0.0 && finger_delta < 0.0) || (overscroll < 0.0 && finger_delta > 0.0))) {
+            if (std::abs(finger_delta) <= std::abs(overscroll)) {
+                overscroll += finger_delta;
+                return;
+            }
+            finger_delta += overscroll;
+            overscroll = 0.0;
+        }
+        // Pulling further past boundary while already overscrolled: progressive quadratic rubber-band resistance
+        if (overscroll != 0.0) {
+            const double progress = std::min(1.0, std::abs(overscroll) / max_pull);
+            const double damping = 0.55 * (1.0 - progress) * (1.0 - progress);
+            overscroll = std::clamp(overscroll + finger_delta * damping, -max_pull, max_pull);
+            return;
+        }
+        // Normal scroll inside bounds, spilling any unconsumed boundary excess smoothly into overscroll
+        const double unconsumed_scroll = scroll_fn(-finger_delta);
+        if (allow_new_overscroll && std::abs(unconsumed_scroll) > 1e-4) {
+            const double unconsumed_finger = -unconsumed_scroll;
+            const double pulled = max_pull * (1.0 - std::exp(-std::abs(unconsumed_finger) * 0.55 / max_pull));
+            overscroll = (unconsumed_finger > 0.0) ? pulled : -pulled;
+        }
+    };
+
+    const bool vertical_dominant = std::abs(finger_dy_px) > std::abs(finger_dx_px) * 1.6;
+    const bool horizontal_dominant = std::abs(finger_dx_px) > std::abs(finger_dy_px) * 1.6;
+    const bool allow_y_overscroll = (overscroll_y_px_ != 0.0) || !horizontal_dominant;
+    const bool allow_x_overscroll = (overscroll_x_px_ != 0.0) || (!soft_wrap_ ? !vertical_dominant : horizontal_dominant);
+
+    apply_axis(overscroll_y_px_, finger_dy_px, max_pull_y, allow_y_overscroll,
+               [this](double s) { return ScrollVerticalWithOverflowLocked(s); });
+    apply_axis(overscroll_x_px_, finger_dx_px, max_pull_x, allow_x_overscroll,
+               [this](double s) { return ScrollHorizontalWithOverflowLocked(s); });
+}
+
+bool CodeDisplayCanvas::StepSpringLocked(double dt_sec) {
+    if (!spring_active_) {
+        return false;
+    }
+    const double dt = std::clamp(dt_sec, 0.001, 0.05);
+    const double vp_h = std::max(160.0, static_cast<double>(height_px_));
+    const double vp_w = std::max(160.0, static_cast<double>(width_px_) - gutter_width_px_);
+    const double max_pull_y = std::min(vp_h * 0.26, 150.0 * density_px_per_vp_);
+    const double max_pull_x = std::min(vp_w * 0.28, 120.0 * density_px_per_vp_);
+    constexpr double kOmega = 15.0; // rad/s critically-damped harmonic spring (~0.30s smooth return)
+    const double stop_x = 0.35;
+    const double stop_v = 8.0 * std::max(1.0, density_px_per_vp_);
+
+    auto step_axis = [dt, stop_x, stop_v](double& x, double& v, double max_pull) -> bool {
+        if (std::abs(x) < stop_x && std::abs(v) < stop_v) {
+            x = 0.0;
+            v = 0.0;
+            return false;
+        }
+        const double exp_wt = std::exp(-kOmega * dt);
+        const double c = v + kOmega * x;
+        x = std::clamp((x + c * dt) * exp_wt, -max_pull, max_pull);
+        v = (v - kOmega * c * dt) * exp_wt;
+        if (std::abs(x) < stop_x && std::abs(v) < stop_v) {
+            x = 0.0;
+            v = 0.0;
+            return false;
+        }
+        return true;
+    };
+
+    const bool keep_y = step_axis(overscroll_y_px_, spring_vy_px_per_sec_, max_pull_y);
+    const bool keep_x = step_axis(overscroll_x_px_, spring_vx_px_per_sec_, max_pull_x);
+    spring_active_ = (keep_y || keep_x);
+    return spring_active_;
+}
+
 bool CodeDisplayCanvas::StepFlingLocked(double dt_sec) {
     if (!fling_active_ || !doc_ || doc_->TotalLines() == 0) {
         StopFlingLocked();
@@ -804,27 +1025,32 @@ bool CodeDisplayCanvas::StepFlingLocked(double dt_sec) {
     const double step_y = fling_vy_px_per_sec_ * (1.0 - decay_y) / kFrictionY;
     const double step_x = (!soft_wrap_) ? (fling_vx_px_per_sec_ * (1.0 - decay_x) / kFrictionX) : 0.0;
 
-    const uint32_t prev_top_line = top_line_idx_;
-    const double prev_sub_px = top_line_sub_px_;
-    const double prev_scroll_x = scroll_x_px_;
-
     if (std::abs(step_y) > 1e-4) {
-        ScrollVerticalLocked(step_y);
+        const double overflow_y = ScrollVerticalWithOverflowLocked(step_y);
+        if (std::abs(overflow_y) > 0.25) {
+            const double max_bounce_v = 1050.0 * std::max(1.0, density_px_per_vp_);
+            spring_vy_px_per_sec_ = std::clamp(-fling_vy_px_per_sec_ * 0.28, -max_bounce_v, max_bounce_v);
+            spring_active_ = true;
+            fling_vy_px_per_sec_ = 0.0;
+        } else {
+            fling_vy_px_per_sec_ *= decay_y;
+        }
+    } else {
+        fling_vy_px_per_sec_ *= decay_y;
     }
+
     if (!soft_wrap_ && std::abs(step_x) > 1e-4) {
-        scroll_x_px_ = std::max(0.0, scroll_x_px_ + step_x);
-    }
-
-    fling_vy_px_per_sec_ *= decay_y;
-    fling_vx_px_per_sec_ = soft_wrap_ ? 0.0 : (fling_vx_px_per_sec_ * decay_x);
-
-    // Stop immediately on vertical/horizontal boundary hits
-    if (std::abs(step_y) > 0.25 && top_line_idx_ == prev_top_line &&
-        std::abs(top_line_sub_px_ - prev_sub_px) < 1e-3) {
-        fling_vy_px_per_sec_ = 0.0;
-    }
-    if (std::abs(step_x) > 0.25 && std::abs(scroll_x_px_ - prev_scroll_x) < 1e-3) {
-        fling_vx_px_per_sec_ = 0.0;
+        const double overflow_x = ScrollHorizontalWithOverflowLocked(step_x);
+        if (std::abs(overflow_x) > 0.25) {
+            const double max_bounce_v = 850.0 * std::max(1.0, density_px_per_vp_);
+            spring_vx_px_per_sec_ = std::clamp(-fling_vx_px_per_sec_ * 0.28, -max_bounce_v, max_bounce_v);
+            spring_active_ = true;
+            fling_vx_px_per_sec_ = 0.0;
+        } else {
+            fling_vx_px_per_sec_ *= decay_x;
+        }
+    } else {
+        fling_vx_px_per_sec_ = soft_wrap_ ? 0.0 : (fling_vx_px_per_sec_ * decay_x);
     }
 
     if (std::abs(fling_vy_px_per_sec_) < min_stop_v) {
@@ -850,20 +1076,28 @@ void CodeDisplayCanvas::OnVSyncFrame(long long /*timestamp*/) {
         if (stop_worker_ || !native_window_ || width_px_ == 0 || height_px_ == 0) {
             return;
         }
-        bool keep_flinging = false;
-        if (fling_active_) {
+        bool keep_animating = false;
+        if (fling_active_ || spring_active_) {
             auto now = Clock::now();
             double dt_sec = std::chrono::duration<double>(now - last_fling_tick_).count();
             last_fling_tick_ = now;
-            keep_flinging = StepFlingLocked(dt_sec);
-            if (!keep_flinging || top_line_idx_ != last_emitted_top_line_) {
+            bool keep_flinging = false;
+            if (fling_active_) {
+                keep_flinging = StepFlingLocked(dt_sec);
+            }
+            bool keep_springing = false;
+            if (spring_active_) {
+                keep_springing = StepSpringLocked(dt_sec);
+            }
+            keep_animating = keep_flinging || keep_springing;
+            if (!keep_animating || top_line_idx_ != last_emitted_top_line_) {
                 last_emitted_top_line_ = top_line_idx_;
                 scroll_ev = BuildScrollStateEventLocked();
                 emit_scroll = true;
             }
         }
         RenderFrameLocked();
-        if (keep_flinging) {
+        if (keep_animating) {
             RequestVSyncLocked();
         }
     }
@@ -915,6 +1149,8 @@ std::string CodeDisplayCanvas::BindDocument(
     auto doc = text::DocumentBufferRegistry::Instance().GetDocument(doc_key);
     std::lock_guard<std::mutex> lock(mutex_);
     StopFlingLocked();
+    ResetOverscrollLocked();
+    max_measured_line_width_px_ = 0.0;
     doc_ = doc;
     doc_key_ = doc_key;
     soft_wrap_ = soft_wrap;
@@ -962,6 +1198,9 @@ std::string CodeDisplayCanvas::SetConfig(
 
     // Preserve top physical line anchor cleanly across font size / wrap toggles.
     if (std::abs(font_size_fp_ - old_font_fp) > 0.01 || soft_wrap_ != old_wrap) {
+        StopFlingLocked();
+        ResetOverscrollLocked();
+        max_measured_line_width_px_ = 0.0;
         top_line_sub_px_ = 0.0;
     }
     ClampScrollLocked();
@@ -1038,10 +1277,11 @@ std::string CodeDisplayCanvas::ScrollByDelta(double delta_x_px, double delta_y_p
         std::lock_guard<std::mutex> lock(mutex_);
         // Wheel / keyboard scroll must stop immediately with zero inertia
         StopFlingLocked();
+        ResetOverscrollLocked();
         if (!soft_wrap_) {
-            scroll_x_px_ = std::max(0.0, scroll_x_px_ + delta_x_px);
+            ScrollHorizontalWithOverflowLocked(delta_x_px);
         }
-        ScrollVerticalLocked(delta_y_px);
+        ScrollVerticalWithOverflowLocked(delta_y_px);
         RequestVSyncLocked();
         if (top_line_idx_ != last_emitted_top_line_ || std::abs(delta_x_px) > 0.1 || std::abs(delta_y_px) > 0.1) {
             last_emitted_top_line_ = top_line_idx_;
@@ -1099,6 +1339,7 @@ std::string CodeDisplayCanvas::GotoLineAndCol(uint32_t line_1based, uint32_t col
     {
         std::lock_guard<std::mutex> lock(mutex_);
         StopFlingLocked();
+        ResetOverscrollLocked();
         if (!doc_ || doc_->TotalLines() == 0) {
             return BuildStateSummaryJsonLocked(false);
         }
@@ -1144,6 +1385,7 @@ void CodeDisplayCanvas::CenterMatchIfCurrent(
     {
         std::lock_guard<std::mutex> lock(mutex_);
         StopFlingLocked();
+        ResetOverscrollLocked();
         if (doc_key != doc_key_ || !doc_) return;
         CenterTargetLocked(line_idx_0based, start_char_col, end_char_col);
         last_emitted_top_line_ = top_line_idx_;
@@ -1457,6 +1699,7 @@ void CodeDisplayCanvas::OnSurfaceDestroyed(OH_NativeXComponent*, void* window) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (window == native_window_) {
         StopFlingLocked();
+        ResetOverscrollLocked();
         native_window_ = nullptr;
         width_px_ = 0;
         height_px_ = 0;
@@ -1490,6 +1733,9 @@ CachedLineTypography* CodeDisplayCanvas::GetOrBuildCachedLineLocked(
     };
     if (desired_bucket == 0) {
         if (auto* hit = typo_cache_.Get(key0)) {
+            if (hit->line_max_width_px > max_measured_line_width_px_) {
+                max_measured_line_width_px_ = hit->line_max_width_px;
+            }
             return hit;
         }
     }
@@ -1499,6 +1745,9 @@ CachedLineTypography* CodeDisplayCanvas::GetOrBuildCachedLineLocked(
     LineTypoCacheKey key = key0;
     key.h_window_bucket = actual_bucket;
     if (auto* hit = typo_cache_.Get(key)) {
+        if (hit->line_max_width_px > max_measured_line_width_px_) {
+            max_measured_line_width_px_ = hit->line_max_width_px;
+        }
         return hit;
     }
 
@@ -1546,6 +1795,14 @@ CachedLineTypography* CodeDisplayCanvas::GetOrBuildCachedLineLocked(
     entry.gutter_typo = BuildGutterLineTypography(
         shared_fc, line_idx + 1, font_size_px_, gutter_width_px_ - chevron_reserve_px_ - 6.0, pal.gutter_text);
     entry.row_height_px = std::max(font_size_px_ * 1.35, OH_Drawing_TypographyGetHeight(entry.code_typo));
+    double intrinsic_w = OH_Drawing_TypographyGetMaxIntrinsicWidth(entry.code_typo);
+    double tail_est_w = (!soft_wrap_ && slice_e_byte < raw_line.size())
+                            ? static_cast<double>(raw_line.size() - slice_e_byte) * font_size_px_ * 0.6
+                            : 0.0;
+    entry.line_max_width_px = entry.window_prefix_px + intrinsic_w + tail_est_w;
+    if (entry.line_max_width_px > max_measured_line_width_px_) {
+        max_measured_line_width_px_ = entry.line_max_width_px;
+    }
 
     return typo_cache_.Put(key, std::move(entry));
 }
@@ -1613,7 +1870,7 @@ void CodeDisplayCanvas::RenderFrameLocked() {
             search_nav::InFileSearchManager::Instance().GetViewportSnapshot(doc_key_);
         static OH_Drawing_FontCollection* shared_fc = OH_Drawing_CreateSharedFontCollection();
 
-        double cur_y = -top_line_sub_px_;
+        double cur_y = -top_line_sub_px_ + overscroll_y_px_;
         const bool use_fold_map = (fold_map_.TotalPhysicalLines() == total_lines &&
                                    !fold_map_.CollapsedRanges().empty());
         const uint32_t vis_total = use_fold_map ? fold_map_.VisibleRowCount() : total_lines;
@@ -1626,6 +1883,10 @@ void CodeDisplayCanvas::RenderFrameLocked() {
                 break;
             }
             const double row_h = cached->row_height_px;
+            if (cur_y + row_h <= 0.0) {
+                cur_y += row_h;
+                continue;
+            }
             const bool is_active = (static_cast<int32_t>(l) == active_line_idx_);
             const bool is_foldable = (FindFoldableRangeLocked(l + 1) != nullptr);
             const bool is_collapsed = is_foldable && fold_map_.IsFoldCollapsed1Based(l + 1);
@@ -1666,7 +1927,7 @@ void CodeDisplayCanvas::RenderFrameLocked() {
             OH_Drawing_CanvasClipRect(canvas, clip, INTERSECT, false);
             OH_Drawing_RectDestroy(clip);
 
-            double draw_x = code_x_base - (soft_wrap_ ? 0.0 : scroll_x_px_) + cached->window_prefix_px;
+            double draw_x = code_x_base - (soft_wrap_ ? 0.0 : scroll_x_px_) + overscroll_x_px_ + cached->window_prefix_px;
 
             // Layer 2: Same-token occurrences on visible line (whole-identifier boundary check)
             if (!highlighted_token_.empty()) {
@@ -1851,7 +2112,7 @@ bool CodeDisplayCanvas::HitTestLocked(
         return false;
     }
 
-    double draw_x = code_x_base - (soft_wrap_ ? 0.0 : scroll_x_px_) + cached->window_prefix_px;
+    double draw_x = code_x_base - (soft_wrap_ ? 0.0 : scroll_x_px_) + overscroll_x_px_ + cached->window_prefix_px;
     double local_x = std::max(0.0, x_px - draw_x);
     double local_y = std::max(0.0, y_px - target->top_y);
 
@@ -1973,6 +2234,7 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
             double dist = std::hypot(dx, dy);
             if (!pinch_active_ && dist > 20.0) {
                 StopFlingLocked();
+                ResetOverscrollLocked();
                 pinch_active_ = true;
                 touch_panning_ = false;
                 touch_drag_selecting_ = false;
@@ -1989,6 +2251,7 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                     font_size_fp_ = quantized_fp;
                     UpdateFontMetricsLocked();
                     UpdateGutterWidthLocked();
+                    max_measured_line_width_px_ = 0.0;
                     top_line_sub_px_ = 0.0; // Preserve top physical line anchor
                     ClampScrollLocked();
                     RequestVSyncLocked();
@@ -2008,14 +2271,17 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                 touch_down_ = false;
             }
         } else if (tev.type == OH_NATIVEXCOMPONENT_DOWN) {
-            const bool was_flinging = fling_active_;
+            const bool was_animating = fling_active_ || spring_active_;
             StopFlingLocked();
+            spring_active_ = false;
+            spring_vx_px_per_sec_ = 0.0;
+            spring_vy_px_per_sec_ = 0.0;
             pinch_active_ = false;
             touch_down_ = true;
             touch_panning_ = false;
             touch_long_press_fired_ = false;
             touch_drag_selecting_ = false;
-            touch_stopped_active_fling_ = was_flinging;
+            touch_stopped_active_fling_ = was_animating;
             down_x_px_ = tev.x;
             down_y_px_ = tev.y;
             last_x_px_ = tev.x;
@@ -2058,10 +2324,7 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                     touch_stopped_active_fling_ = false;
                     double dy = tev.y - last_y_px_;
                     double dx = tev.x - last_x_px_;
-                    if (!soft_wrap_) {
-                        scroll_x_px_ = std::max(0.0, scroll_x_px_ - dx);
-                    }
-                    ScrollVerticalLocked(-dy);
+                    ApplyTouchPanDeltaLocked(dx, dy);
                     RequestVSyncLocked();
                     auto now = Clock::now();
                     touch_velocity_samples_.push_back(TouchVelocitySample{now, tev.x, tev.y});
@@ -2142,8 +2405,17 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                 ev.active_line = static_cast<uint32_t>(std::max(0, active_line_idx_)) + 1;
                 pending_events.push_back(std::move(ev));
             } else if (was_pan) {
+                auto now = Clock::now();
+                const bool overscrolled_y = std::abs(overscroll_y_px_) > 0.35;
+                const bool overscrolled_x = std::abs(overscroll_x_px_) > 0.35;
+                if (overscrolled_y || overscrolled_x) {
+                    spring_vx_px_per_sec_ = 0.0;
+                    spring_vy_px_per_sec_ = 0.0;
+                    spring_active_ = true;
+                    last_fling_tick_ = now;
+                    RequestVSyncLocked();
+                }
                 if (tev.type == OH_NATIVEXCOMPONENT_UP && touch_velocity_samples_.size() >= 2) {
-                    auto now = Clock::now();
                     // Drop samples older than 100ms so pausing the finger before lifting produces zero fling
                     while (touch_velocity_samples_.size() > 1 &&
                            std::chrono::duration<double, std::milli>(now - touch_velocity_samples_.front().time).count() > 100.0) {
@@ -2157,9 +2429,12 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                         if (dt_sec >= 0.008) {
                             const double max_v = 6500.0 * std::max(1.0, density_px_per_vp_);
                             const double min_launch_v = 110.0 * std::max(1.0, density_px_per_vp_);
-                            double vy = std::clamp(-(newest.y_px - oldest.y_px) / dt_sec, -max_v, max_v);
-                            double vx = soft_wrap_ ? 0.0
-                                                   : std::clamp(-(newest.x_px - oldest.x_px) / dt_sec, -max_v, max_v);
+                            double vy = overscrolled_y
+                                            ? 0.0
+                                            : std::clamp(-(newest.y_px - oldest.y_px) / dt_sec, -max_v, max_v);
+                            double vx = (soft_wrap_ || overscrolled_x)
+                                            ? 0.0
+                                            : std::clamp(-(newest.x_px - oldest.x_px) / dt_sec, -max_v, max_v);
                             // Keep vertical scrolling crisp: suppress incidental horizontal drift
                             if (std::abs(vy) > std::abs(vx) * 2.0) {
                                 vx = 0.0;
@@ -2179,6 +2454,13 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                 pending_events.push_back(BuildScrollStateEventLocked());
             } else {
                 touch_velocity_samples_.clear();
+                if (HasOverscrollLocked()) {
+                    spring_vx_px_per_sec_ = 0.0;
+                    spring_vy_px_per_sec_ = 0.0;
+                    spring_active_ = true;
+                    last_fling_tick_ = Clock::now();
+                    RequestVSyncLocked();
+                }
             }
             touch_long_press_fired_ = false;
             touch_drag_selecting_ = false;
@@ -2202,6 +2484,7 @@ void CodeDisplayCanvas::OnMouseEvent(OH_NativeXComponent* component, void* windo
         std::lock_guard<std::mutex> lock(mutex_);
         if (mev.action == OH_NATIVEXCOMPONENT_MOUSE_PRESS) {
             StopFlingLocked();
+            ResetOverscrollLocked();
             uint32_t l_idx = 0, c_col = 0, b_off = 0;
             std::string h_char, tok;
             bool hit = HitTestLocked(mev.x, mev.y, l_idx, c_col, b_off, h_char, tok);

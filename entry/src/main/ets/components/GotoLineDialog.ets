@@ -5,6 +5,13 @@ import {
   UI_KEY_GOTO_LINE_DIALOG,
   WorkspaceStore
 } from '../state/WorkspaceStore';
+import {
+  LOCAL_COLOR_ANIM,
+  createDialogCardTransition,
+  createModalOverlayShellTransition,
+  createModalScrimTransition,
+  createTopBannerTransition
+} from '../theme/MotionTokens';
 import { THEME_COLOR_MODE_KEY, ThemePalette, getThemePalette } from '../theme/ThemeTokens';
 
 @Component
@@ -38,6 +45,7 @@ export struct GotoLineDialog {
           .width('100%')
           .height('100%')
           .backgroundColor('#77000000')
+          .transition(createModalScrimTransition())
           .onClick(() => {
             this.getStore().closeGotoLineDialog();
           })
@@ -82,6 +90,7 @@ export struct GotoLineDialog {
               .fontSize(12)
               .fontColor(this.getPalette().bannerDangerText)
               .width('100%')
+              .transition(createTopBannerTransition())
           }
 
           Row({ space: 8 }) {
@@ -118,6 +127,8 @@ export struct GotoLineDialog {
         .padding(16)
         .backgroundColor(this.getPalette().bgCard)
         .border({ width: 1, color: this.getPalette().borderSubtle, radius: 12 })
+        .animation(LOCAL_COLOR_ANIM)
+        .transition(createDialogCardTransition())
         .onKeyEvent((event: KeyEvent): boolean => {
           if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
             this.getStore().closeGotoLineDialog();
@@ -128,6 +139,7 @@ export struct GotoLineDialog {
       }
       .width('100%')
       .height('100%')
+      .transition(createModalOverlayShellTransition())
     }
   }
 }

@@ -472,6 +472,7 @@ export class WorkspaceStore {
   };
   public toastMessage: string = '';
   public toastIsError: boolean = false;
+  private toastTimerId: number = -1;
 
   // Granular UI publish dirty-tracking counters & last-published references
   private treeVersion: number = 0;
@@ -729,12 +730,27 @@ export class WorkspaceStore {
   }
 
   public showToast(message: string, isError: boolean = false): void {
+    if (this.toastTimerId >= 0) {
+      clearTimeout(this.toastTimerId);
+      this.toastTimerId = -1;
+    }
     this.toastMessage = message;
     this.toastIsError = isError;
     this.bumpRevision();
+    if (message.length > 0) {
+      const durationMs: number = isError ? 5000 : 3200;
+      this.toastTimerId = setTimeout(() => {
+        this.toastTimerId = -1;
+        this.dismissToast();
+      }, durationMs);
+    }
   }
 
   public dismissToast(): void {
+    if (this.toastTimerId >= 0) {
+      clearTimeout(this.toastTimerId);
+      this.toastTimerId = -1;
+    }
     if (this.toastMessage.length > 0) {
       this.toastMessage = '';
       this.toastIsError = false;
@@ -783,10 +799,88 @@ export class WorkspaceStore {
     }
     try {
       this.ensureDirExistsRecursive(targetRoot);
-      await this.extractRawFileTree(ctx, 'clang_resource/include', targetRoot);
+      const extractedBundle: boolean = await this.extractClangResourceBundle(
+        ctx,
+        'clang_resource.bin',
+        targetRoot
+      );
+      if (!extractedBundle) {
+        await this.extractRawFileTree(ctx, 'clang_resource/include', targetRoot);
+      }
     } catch (_err) {
       // Best-effort extraction; C/C++ fallback still operates without built-in headers
     }
+  }
+
+  private async extractClangResourceBundle(
+    ctx: common.UIAbilityContext,
+    rawBundlePath: string,
+    destRoot: string
+  ): Promise<boolean> {
+    let bytes: Uint8Array;
+    try {
+      bytes = await ctx.resourceManager.getRawFileContent(rawBundlePath);
+    } catch (_e) {
+      return false;
+    }
+    if (bytes.byteLength < 8) {
+      return false;
+    }
+    if (bytes[0] !== 0x43 || bytes[1] !== 0x52 || bytes[2] !== 0x48 || bytes[3] !== 0x42) {
+      return false;
+    }
+    const view: DataView = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const fileCount: number = view.getUint32(4, true);
+    let offset: number = 8;
+    for (let i = 0; i < fileCount; i++) {
+      if (offset + 4 > bytes.byteLength) {
+        return false;
+      }
+      const pathLen: number = view.getUint32(offset, true);
+      offset += 4;
+      if (offset + pathLen + 4 > bytes.byteLength) {
+        return false;
+      }
+      let relPath: string = '';
+      for (let j = 0; j < pathLen; j++) {
+        relPath += String.fromCharCode(bytes[offset + j]);
+      }
+      offset += pathLen;
+      const dataLen: number = view.getUint32(offset, true);
+      offset += 4;
+      if (offset + dataLen > bytes.byteLength) {
+        return false;
+      }
+      const destPath: string = `${destRoot}/${relPath}`;
+      const lastSlash: number = destPath.lastIndexOf('/');
+      if (lastSlash > 0) {
+        this.ensureDirExistsRecursive(destPath.substring(0, lastSlash));
+      }
+      const outFile: fs.File = fs.openSync(
+        destPath,
+        fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC
+      );
+      try {
+        if (dataLen > 0) {
+          const sliceBuf: ArrayBuffer = bytes.buffer.slice(
+            bytes.byteOffset + offset,
+            bytes.byteOffset + offset + dataLen
+          );
+          fs.writeSync(outFile.fd, sliceBuf);
+        }
+      } finally {
+        fs.closeSync(outFile);
+      }
+      offset += dataLen;
+      if ((i & 7) === 7) {
+        await new Promise<void>((resolve) => {
+          setTimeout(() => {
+            resolve();
+          }, 0);
+        });
+      }
+    }
+    return true;
   }
 
   private ensureDirExistsRecursive(dirPath: string): void {
@@ -860,7 +954,10 @@ export class WorkspaceStore {
     if (!this.initialized) {
       this.initialized = true;
       NativeFacade.initSandboxAndCleanOrphans(this.filesDir, this.cacheDir, this.tempDir);
-      void this.ensureClangResourceHeadersExtracted(ctx);
+      // Defer built-in clang header extraction after initial frames so first-launch clicks never contend with disk I/O
+      setTimeout(() => {
+        void this.ensureClangResourceHeadersExtracted(ctx);
+      }, 1500);
       NativeFacade.registerProgressCallback((payload: ProgressCallbackPayload) => {
         this.handleProgressCallback(payload);
       });
@@ -1997,6 +2094,25 @@ export class WorkspaceStore {
     this.sidebarCollapsedDesktop = false;
     this.treeVersion++;
     this.bumpRevision();
+  }
+
+  public isTreeNodeExpanded(relPath: string): boolean {
+    const node: FileTreeNode | null = this.findTreeNodeByRelPath(this.treeRoots, relPath);
+    return node !== null ? node.expanded : false;
+  }
+
+  public isTreeNodeLoading(relPath: string): boolean {
+    const node: FileTreeNode | null = this.findTreeNodeByRelPath(this.treeRoots, relPath);
+    return node !== null ? node.loading : false;
+  }
+
+  public getTabDisambiguatedTitle(relPath: string): string {
+    for (let i = 0; i < this.tabs.length; i++) {
+      if (this.tabs[i].relPath === relPath) {
+        return this.tabs[i].disambiguatedTitle;
+      }
+    }
+    return relPath;
   }
 
   public getFlattenedTreeRows(): Array<FlattenedTreeRow> {
@@ -3668,6 +3784,23 @@ export class WorkspaceStore {
     return '';
   }
 
+  public isOutlineNodeExpanded(nodeId: string): boolean {
+    const docKey: string = this.getActiveDocKey();
+    if (docKey.length === 0) {
+      return true;
+    }
+    const collapsedSet: Set<string> | undefined = this.collapsedOutlineNodeIds.get(docKey);
+    return collapsedSet === undefined || !collapsedSet.has(nodeId);
+  }
+
+  public getActiveOutlineNodeId(): string {
+    const structure: DocumentStructureModel | null = this.getActiveDocumentStructure();
+    if (structure === null || structure.outline.length === 0) {
+      return '';
+    }
+    return this.findInnermostOutlineNodeId(structure.outline, this.getActiveLineNumber());
+  }
+
   public getFlattenedOutlineRows(): Array<FlattenedOutlineRow> {
     const docKey: string = this.getActiveDocKey();
     const structure: DocumentStructureModel | null = this.getActiveDocumentStructure();
@@ -4098,6 +4231,24 @@ export class WorkspaceStore {
     if (this.projectSearch.running && this.projectSearch.taskId.length > 0) {
       NativeFacade.cancelBackgroundTask(this.projectSearch.taskId);
     }
+  }
+
+  public isProjectSearchGroupExpanded(relPath: string): boolean {
+    for (let i = 0; i < this.projectSearch.groups.length; i++) {
+      if (this.projectSearch.groups[i].relPath === relPath) {
+        return this.projectSearch.groups[i].expanded;
+      }
+    }
+    return true;
+  }
+
+  public getProjectSearchGroupMatchCount(relPath: string): number {
+    for (let i = 0; i < this.projectSearch.groups.length; i++) {
+      if (this.projectSearch.groups[i].relPath === relPath) {
+        return this.projectSearch.groups[i].matches.length;
+      }
+    }
+    return 0;
   }
 
   public toggleProjectSearchGroupExpanded(relPath: string): void {

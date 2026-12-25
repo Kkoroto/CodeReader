@@ -2,9 +2,131 @@ import { TabViewState } from '../model/WorkspaceModels';
 import {
   UI_KEY_ACTIVE_TAB_PATH,
   UI_KEY_TABS,
+  WORKSPACE_REVISION_KEY,
   WorkspaceStore
 } from '../state/WorkspaceStore';
+import {
+  LOCAL_COLOR_ANIM,
+  createTabItemTransition
+} from '../theme/MotionTokens';
 import { THEME_COLOR_MODE_KEY, ThemePalette, getThemePalette } from '../theme/ThemeTokens';
+
+@Component
+struct TabBarItemView {
+  @StorageLink(THEME_COLOR_MODE_KEY) colorMode: number = 0;
+  @StorageLink(UI_KEY_ACTIVE_TAB_PATH) activeTabRelPath: string = '';
+  @StorageLink(WORKSPACE_REVISION_KEY) @Watch('syncDisplayTitle') storeRevision: number = 0;
+  @Prop relPath: string = '';
+  @Prop initialTitle: string = '';
+  @State displayTitle: string = '';
+
+  private getStore(): WorkspaceStore {
+    return WorkspaceStore.getInstance();
+  }
+
+  private getPalette(): ThemePalette {
+    return getThemePalette(this.colorMode);
+  }
+
+  aboutToAppear(): void {
+    this.displayTitle = this.initialTitle;
+    this.syncDisplayTitle();
+  }
+
+  syncDisplayTitle(): void {
+    const latest: string = this.getStore().getTabDisambiguatedTitle(this.relPath);
+    if (latest.length > 0 && latest !== this.displayTitle) {
+      this.displayTitle = latest;
+    }
+  }
+
+  @Builder
+  private buildTabContextMenu() {
+    Menu() {
+      MenuItem({ content: '关闭当前标签页' })
+        .onClick(() => {
+          this.getStore().closeTab(this.relPath);
+        })
+      MenuItem({ content: '关闭其他标签页' })
+        .onClick(() => {
+          this.getStore().closeOtherTabs(this.relPath);
+        })
+      MenuItem({ content: '关闭全部标签页' })
+        .onClick(() => {
+          this.getStore().closeAllTabs();
+        })
+    }
+  }
+
+  build() {
+    Row({ space: 4 }) {
+      Row({ space: 6 }) {
+        SymbolGlyph($r('sys.symbol.doc_plaintext'))
+          .fontSize(13)
+          .fontColor([
+            this.relPath === this.activeTabRelPath
+              ? this.getPalette().accentPrimary
+              : this.getPalette().textMuted
+          ])
+
+        Text(this.displayTitle.length > 0 ? this.displayTitle : this.initialTitle)
+          .fontSize(12)
+          .fontColor(
+            this.relPath === this.activeTabRelPath
+              ? this.getPalette().textPrimary
+              : this.getPalette().textSecondary
+          )
+          .fontWeight(
+            this.relPath === this.activeTabRelPath
+              ? FontWeight.Medium
+              : FontWeight.Normal
+          )
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 180 })
+      }
+      .height('100%')
+      .onClick(() => {
+        this.getStore().activateTab(this.relPath);
+      })
+
+      Button() {
+        SymbolGlyph($r('sys.symbol.xmark'))
+          .fontSize(11)
+          .fontColor([this.getPalette().textMuted])
+      }
+      .type(ButtonType.Normal)
+      .width(24)
+      .height(24)
+      .padding(0)
+      .backgroundColor(Color.Transparent)
+      .borderRadius(4)
+      .onClick(() => {
+        this.getStore().closeTab(this.relPath);
+      })
+    }
+    .height('100%')
+    .padding({ left: 10, right: 6 })
+    .backgroundColor(
+      this.relPath === this.activeTabRelPath
+        ? this.getPalette().bgCanvas
+        : this.getPalette().bgRailAndTabbar
+    )
+    .border({
+      width: {
+        top: this.relPath === this.activeTabRelPath ? 2 : 0,
+        right: 1
+      },
+      color: {
+        top: this.getPalette().accentPrimary,
+        right: this.getPalette().borderSubtle
+      }
+    })
+    .animation(LOCAL_COLOR_ANIM)
+    .transition(createTabItemTransition())
+    .bindContextMenu(this.buildTabContextMenu(), ResponseType.LongPress)
+  }
+}
 
 @Component
 export struct TabBarView {
@@ -20,24 +142,6 @@ export struct TabBarView {
 
   private getPalette(): ThemePalette {
     return getThemePalette(this.colorMode);
-  }
-
-  @Builder
-  private buildTabContextMenu(relPath: string) {
-    Menu() {
-      MenuItem({ content: '关闭当前标签页' })
-        .onClick(() => {
-          this.getStore().closeTab(relPath);
-        })
-      MenuItem({ content: '关闭其他标签页' })
-        .onClick(() => {
-          this.getStore().closeOtherTabs(relPath);
-        })
-      MenuItem({ content: '关闭全部标签页' })
-        .onClick(() => {
-          this.getStore().closeAllTabs();
-        })
-    }
   }
 
   @Builder
@@ -87,76 +191,18 @@ export struct TabBarView {
         Scroll(this.tabScroller) {
           Row() {
             ForEach(this.tabs, (tab: TabViewState) => {
-              Row({ space: 4 }) {
-                Row({ space: 6 }) {
-                  SymbolGlyph($r('sys.symbol.doc_plaintext'))
-                    .fontSize(13)
-                    .fontColor([
-                      tab.relPath === this.activeTabRelPath
-                        ? this.getPalette().accentPrimary
-                        : this.getPalette().textMuted
-                    ])
-
-                  Text(tab.disambiguatedTitle)
-                    .fontSize(12)
-                    .fontColor(
-                      tab.relPath === this.activeTabRelPath
-                        ? this.getPalette().textPrimary
-                        : this.getPalette().textSecondary
-                    )
-                    .fontWeight(
-                      tab.relPath === this.activeTabRelPath
-                        ? FontWeight.Medium
-                        : FontWeight.Normal
-                    )
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .constraintSize({ maxWidth: 180 })
-                }
-                .height('100%')
-                .onClick(() => {
-                  this.getStore().activateTab(tab.relPath);
-                })
-
-                Button() {
-                  SymbolGlyph($r('sys.symbol.xmark'))
-                    .fontSize(11)
-                    .fontColor([this.getPalette().textMuted])
-                }
-                .type(ButtonType.Normal)
-                .width(24)
-                .height(24)
-                .backgroundColor(Color.Transparent)
-                .borderRadius(4)
-                .onClick(() => {
-                  this.getStore().closeTab(tab.relPath);
-                })
-              }
-              .height('100%')
-              .padding({ left: 10, right: 6 })
-              .backgroundColor(
-                tab.relPath === this.activeTabRelPath
-                  ? this.getPalette().bgCanvas
-                  : this.getPalette().bgRailAndTabbar
-              )
-              .border({
-                width: {
-                  top: tab.relPath === this.activeTabRelPath ? 2 : 0,
-                  right: 1
-                },
-                color: {
-                  top: this.getPalette().accentPrimary,
-                  right: this.getPalette().borderSubtle
-                }
+              TabBarItemView({
+                relPath: tab.relPath,
+                initialTitle: tab.disambiguatedTitle
               })
-              .bindContextMenu(this.buildTabContextMenu(tab.relPath), ResponseType.LongPress)
-            }, (tab: TabViewState) => `${tab.relPath}:${tab.disambiguatedTitle}:${this.activeTabRelPath === tab.relPath}`)
+            }, (tab: TabViewState) => tab.relPath)
           }
           .height('100%')
           .justifyContent(FlexAlign.Start)
         }
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .align(Alignment.Start)
         .layoutWeight(1)
         .height('100%')

@@ -11,8 +11,9 @@ local.properties
 build_host_m1/
 build_*/
 
-# Packaged HAP release artifacts
+# Packaged HAP/APP release artifacts
 dist/*.hap
+dist/*.app
 
 # Large prebuilt native binaries & archives (keep prebuilt/BUILD_REPORT.md)
 prebuilt/arm64-v8a/
@@ -22,6 +23,7 @@ prebuilt/*.zip
 prebuilt/*.tar.gz
 entry/libs/
 entry/src/main/resources/rawfile/clang_resource/
+entry/src/main/resources/rawfile/clang_resource.bin
 
 # Upstream third-party source checkouts & amalgamations
 third_party/
@@ -40,3 +42,11 @@ poc/harmony_hap/.hvigor_home/
 *.swo
 *.tmp
 *.log
+
+# HarmonyOS signing keys & certificates (never commit)
+signing/
+*.p12
+*.csr
+*.cer
+*.p7b
+*.jks
