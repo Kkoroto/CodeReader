@@ -251,10 +251,36 @@ SemanticIndexResult SemanticService::StartProjectSemanticIndex(
 
     bool godot_changed = (writer->GetMeta("godot_project_fp") != godot_fp);
     bool compile_db_changed = (writer->GetMeta("compile_db_fp") != compile_db_fp);
-    bool index_was_complete = (writer->GetMeta("index_complete") == "1");
+    std::string stored_root_path = writer->GetMeta("root_path");
+    bool root_path_changed = (!stored_root_path.empty() && stored_root_path != root_path);
+    if (root_path_changed) {
+        // Guard against stale index DBs from another directory ever contaminating this project's symbol search.
+        // Must reset() (not just Close()) to release SqliteIndexWriter's per-DB mutex before reopening.
+        writer.reset();
+        writer = index::SqliteIndexStore::OpenWriter(files_dir, project_id, true);
+        if (!writer) {
+            res.error_message = "Failed to reset SQLite index database for changed rootPath";
+            live.state = "IDLE";
+            UpdateLiveStatus(project_id, live);
+            return res;
+        }
+        existing_files.clear();
+        existing_map.clear();
+        changed_or_new.clear();
+        unchanged.clear();
+        deleted_files.clear();
+        for (const auto& cf : current_files) {
+            changed_or_new.push_back(&cf);
+        }
+        force_rebuild = true;
+    }
+    bool index_was_complete = (!root_path_changed && writer->GetMeta("index_complete") == "1");
 
     if (!force_rebuild && index_was_complete && !godot_changed && !compile_db_changed &&
         changed_or_new.empty() && deleted_files.empty()) {
+        if (stored_root_path.empty()) {
+            writer->SetMeta("root_path", root_path);
+        }
         uint64_t sym_cnt = writer->CountDeclarationSymbols();
         writer->Close();
 
@@ -280,6 +306,7 @@ SemanticIndexResult SemanticService::StartProjectSemanticIndex(
 
     // 4. Begin incremental / full update
     writer->SetMeta("index_complete", "0");
+    writer->SetMeta("root_path", root_path);
 
     // Update [autoload] entries from project.godot & compile_commands.json fingerprint
     if (force_rebuild || godot_changed || compile_db_changed) {

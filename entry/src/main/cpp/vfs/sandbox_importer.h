@@ -38,15 +38,30 @@ constexpr uint64_t kDefaultMinFreeDiskBytes = 200ULL * 1024ULL * 1024ULL; // 200
 
 class SandboxImporter {
 public:
-    // Pre-scans src_dir_path (zero-exclusion, preserving .git and hidden files), short-circuits with 0 sandbox
-    // writes if cumulative size >= max_bytes, copies into <filesDir>/projects/.staging_<taskId>, supports mid-flight
-    // cancellation with 100% staging cleanup, and atomically renames to <filesDir>/projects/<targetProjectName>.
+    // Pre-scans src_dir_path (preserving .git and hidden files unless skip_dot_git is true), short-circuits
+    // with 0 sandbox writes if cumulative size >= max_bytes, copies into <filesDir>/projects/.staging_<taskId>,
+    // supports mid-flight cancellation with 100% staging cleanup, and atomically renames to
+    // <filesDir>/projects/<targetProjectName>.
     static ImportResult CopyDirectoryToSandbox(
         const std::string& task_id,
         const std::string& src_dir_path,
         const std::string& files_dir,
         const std::string& target_project_name,
         uint64_t max_bytes,
+        const bridge::CancelToken& cancel_token = nullptr,
+        const bridge::ProgressCallback& progress_cb = nullptr,
+        uint64_t min_free_disk_bytes = kDefaultMinFreeDiskBytes,
+        bool skip_dot_git = false);
+
+    // Phase-2 supplementary copy of <src_dir_path>/.git (directory or worktree pointer file) into an existing
+    // sandbox project directory via <target_project_dir>/.staging_git_<sanitized_task_id> + atomic rename.
+    // Never touches any other file in target_project_dir on error or cancellation.
+    static ImportResult CopyDotGitIntoSandboxProject(
+        const std::string& task_id,
+        const std::string& src_dir_path,
+        const std::string& target_project_dir,
+        uint64_t max_total_bytes,
+        uint64_t existing_bytes,
         const bridge::CancelToken& cancel_token = nullptr,
         const bridge::ProgressCallback& progress_cb = nullptr,
         uint64_t min_free_disk_bytes = kDefaultMinFreeDiskBytes);

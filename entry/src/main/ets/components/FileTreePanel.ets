@@ -2,6 +2,7 @@ import { FileTreeNode, FlattenedTreeRow, ProjectDescriptor } from '../model/Work
 import {
   UI_KEY_ACTIVE_PROJECT,
   UI_KEY_ACTIVE_TAB_PATH,
+  UI_KEY_SAFE_BOTTOM_VP,
   UI_KEY_TREE_HIGHLIGHT_PATH,
   UI_KEY_TREE_LOADING,
   UI_KEY_TREE_ROWS,
@@ -73,7 +74,7 @@ struct FileTreeRowView {
 
         SymbolGlyph(this.expanded ? $r('sys.symbol.folder_fill') : $r('sys.symbol.folder'))
           .fontSize(14)
-          .fontColor([this.getPalette().accentPrimary])
+          .fontColor([this.getPalette().accentText])
           .width(16)
       } else {
         Blank().width(14)
@@ -119,7 +120,7 @@ struct FileTreeRowView {
       !this.node.isDir &&
       (this.activeTabRelPath === this.node.relPath || this.treeHighlightPath === this.node.relPath)
         ? this.getPalette().highlightActiveLine
-        : Color.Transparent
+        : this.getPalette().bgSidebar
     )
     .animation(LOCAL_COLOR_ANIM)
     .onClick(() => {
@@ -141,6 +142,7 @@ export struct FileTreePanel {
   @StorageLink(UI_KEY_TREE_LOADING) treeLoading: boolean = false;
   @StorageLink(UI_KEY_TREE_ROWS) treeRows: Array<FlattenedTreeRow> = [];
   @StorageLink(UI_KEY_TREE_HIGHLIGHT_PATH) treeHighlightPath: string = '';
+  @StorageLink(UI_KEY_SAFE_BOTTOM_VP) safeBottomVp: number = 0;
   @Prop isTouchCompact: boolean = false;
   @Prop showCloseDrawerBtn: boolean = false;
 
@@ -265,6 +267,7 @@ export struct FileTreePanel {
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)
+        .contentEndOffset(this.safeBottomVp)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
     }

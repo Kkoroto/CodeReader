@@ -25,7 +25,8 @@ export function startDirectoryCopyToSandbox(
   srcDirPath: string,
   filesDir: string,
   targetProjectName: string,
-  maxBytes: number
+  maxBytes: number,
+  skipDotGit?: boolean
 ): Promise<string>;
 
 export function startZipExtractToSandbox(
@@ -73,31 +74,34 @@ export function bindViewportDocument(
   softWrap: boolean,
   fontSizeFp: number,
   isDarkTheme: boolean,
-  densityPxPerVp: number
+  densityPxPerVp: number,
+  paneId?: number
 ): string;
 
 export function setViewportConfig(
   softWrap: boolean,
   fontSizeFp: number,
   isDarkTheme: boolean,
-  densityPxPerVp: number
+  densityPxPerVp: number,
+  paneId?: number
 ): string;
 
-export function scrollViewportByDelta(deltaXPx: number, deltaYPx: number): string;
+export function scrollViewportByDelta(deltaXPx: number, deltaYPx: number, paneId?: number): string;
 
-export function viewportGotoLine(line1Based: number): string;
+export function viewportGotoLine(line1Based: number, paneId?: number): string;
 
-export function getViewportSelectionText(): string;
+export function getViewportSelectionText(paneId?: number): string;
 
-export function clearViewportSelection(): void;
+export function clearViewportSelection(paneId?: number): void;
 
 export function searchInActiveDocument(
   docKey: string,
   query: string,
-  caseSensitive: boolean
+  caseSensitive: boolean,
+  paneId?: number
 ): Promise<string>;
 
-export function stepInFileSearchMatch(docKey: string, forward: boolean): string;
+export function stepInFileSearchMatch(docKey: string, forward: boolean, paneId?: number): string;
 
 export function clearInFileSearch(docKey: string): void;
 
@@ -108,11 +112,11 @@ export function clearInFileSearch(docKey: string): void;
 
 export function parseDocumentStructure(docKey: string, fileNameOrRelPath: string): Promise<string>;
 
-export function toggleViewportFoldAtLine(docKey: string, startLine1Based: number): string;
+export function toggleViewportFoldAtLine(docKey: string, startLine1Based: number, paneId?: number): string;
 
-export function setViewportCollapsedRanges(docKey: string, rangesJson: string): string;
+export function setViewportCollapsedRanges(docKey: string, rangesJson: string, paneId?: number): string;
 
-export function expandOrCollapseAllFolds(docKey: string, collapseAll: boolean): string;
+export function expandOrCollapseAllFolds(docKey: string, collapseAll: boolean, paneId?: number): string;
 
 export function startProjectTextSearch(
   taskId: string,
@@ -201,4 +205,75 @@ export function querySemanticReferences(
   relFilePath: string,
   line1Based: number,
   charCol0Based: number
+): Promise<string>;
+
+// ============================================================================
+// Phase 1 Git: Pure-Offline Read-Only Git, 2-Phase .git Sandbox Copy & Gutter Markers
+// ============================================================================
+
+export function measureDotGitDirectory(rootPath: string, earlyStopBytes: number): Promise<string>;
+
+export function copyDotGitIntoSandboxProject(
+  taskId: string,
+  srcDirPath: string,
+  targetProjectPath: string,
+  maxTotalBytes: number,
+  existingBytes: number
+): Promise<string>;
+
+export function gitIsRuntimeAvailable(): boolean;
+
+export function gitInspectRepo(rootPath: string): Promise<string>;
+
+export function gitListCommits(
+  rootPath: string,
+  refOrOid: string,
+  relFilePath: string,
+  skip: number,
+  limit: number
+): Promise<string>;
+
+export function gitGetCommitDetail(rootPath: string, commitOid: string): Promise<string>;
+
+export function gitDiffCommitFile(
+  rootPath: string,
+  commitOid: string,
+  relPath: string,
+  contextLines: number
+): Promise<string>;
+
+export function gitDiffRefs(
+  rootPath: string,
+  baseRefOrOid: string,
+  targetRefOrOid: string,
+  relPath: string,
+  contextLines: number
+): Promise<string>;
+
+export function gitWorkingTreeStatus(rootPath: string, maxEntries: number): Promise<string>;
+
+export function gitDiffWorkingFile(
+  rootPath: string,
+  relPath: string,
+  contextLines: number
+): Promise<string>;
+
+export function setViewportGitGutterMarkers(docKey: string, markersJson: string, paneId?: number): void;
+
+// ============================================================================
+// Phase 2 Git (Tier 3): In-Memory Historical Blob Snapshot & Line-Level Blame
+// ============================================================================
+
+export function gitReadBlobAtCommit(
+  rootPath: string,
+  commitOid: string,
+  relPath: string,
+  maxBytes: number
+): Promise<string>;
+
+export function gitBlameFile(
+  rootPath: string,
+  revOrNull: string,
+  relPath: string,
+  maxCommits: number
 ): Promise<string>;

@@ -1,10 +1,15 @@
 import { CandidatePickerModal } from '../components/CandidatePickerModal';
 import { CodeViewportContainer } from '../components/CodeViewportContainer';
 import { FileTreePanel } from '../components/FileTreePanel';
+import { GitBlameViewer } from '../components/GitBlameViewer';
+import { GitBlobViewer } from '../components/GitBlobViewer';
+import { GitDiffViewer } from '../components/GitDiffViewer';
+import { GitSidebarPanel } from '../components/GitSidebarPanel';
 import { GotoLineDialog } from '../components/GotoLineDialog';
 import { OutlinePanel } from '../components/OutlinePanel';
 import { ProjectSearchPanel } from '../components/ProjectSearchPanel';
 import { ReferencesPanel } from '../components/ReferencesPanel';
+import { ResizablePaneDivider } from '../components/ResizablePaneDivider';
 import { SymbolSearchPanel } from '../components/SymbolSearchPanel';
 import { TabBarView } from '../components/TabBarView';
 import {
@@ -12,6 +17,10 @@ import {
   WorkspaceModalsOverlay
 } from '../components/WelcomeAndSandboxView';
 import {
+  GitBlameViewerState,
+  GitBlobViewerState,
+  GitDiffViewerState,
+  GitPanelState,
   InFileSearchState,
   LayoutBreakpoint,
   NavHistoryEntryModel,
@@ -21,24 +30,38 @@ import {
   ReferencesPanelState,
   SidebarSection,
   SingleFileBannerState,
+  SplitPaneLayoutState,
+  TabViewState,
   WorkspaceMode
 } from '../model/WorkspaceModels';
 import {
   UI_KEY_ACTIVE_PROJECT,
   UI_KEY_ACTIVE_SOFT_WRAP,
+  UI_KEY_ACTIVE_TAB_PATH,
   UI_KEY_DRAWER_OPEN,
   UI_KEY_FONT_SIZE_FP,
+  UI_KEY_GIT_BLAME_VIEWER,
+  UI_KEY_GIT_BLOB_VIEWER,
+  UI_KEY_GIT_DIFF_VIEWER,
+  UI_KEY_GIT_PANEL,
   UI_KEY_HAS_READABLE_DOC,
   UI_KEY_HISTORY_OPEN,
   UI_KEY_INDEX_STATUS,
   UI_KEY_IN_FILE_SEARCH,
   UI_KEY_MODE,
   UI_KEY_NAV_HISTORY,
+  UI_KEY_PANE0_ACTIVE_TAB_PATH,
+  UI_KEY_PANE0_TABS,
+  UI_KEY_PANE1_ACTIVE_TAB_PATH,
+  UI_KEY_PANE1_TABS,
   UI_KEY_REFERENCES_PANEL,
+  UI_KEY_SAFE_BOTTOM_VP,
+  UI_KEY_SAFE_TOP_VP,
   UI_KEY_SHOW_SANDBOX_VIEW,
   UI_KEY_SIDEBAR_COLLAPSED,
   UI_KEY_SIDEBAR_SECTION,
   UI_KEY_SINGLE_FILE_BANNER,
+  UI_KEY_SPLIT_LAYOUT,
   UI_KEY_SUSPENDED_PROJECT,
   UI_KEY_TOAST_IS_ERROR,
   UI_KEY_TOAST_MESSAGE,
@@ -111,7 +134,106 @@ struct WorkspacePage {
     activeIndex: -1,
     locations: []
   };
+  @StorageLink(UI_KEY_GIT_DIFF_VIEWER) gitDiffViewer: GitDiffViewerState = {
+    visible: false,
+    loading: false,
+    sourceKind: 'WORKING',
+    title: '',
+    subtitle: '',
+    relPath: '',
+    commitOid: '',
+    baseRef: '',
+    targetRef: '',
+    contextLines: 3,
+    diff: null,
+    activeHunkIndex: 0
+  };
+  @StorageLink(UI_KEY_GIT_BLOB_VIEWER) gitBlobViewer: GitBlobViewerState = {
+    visible: false,
+    loading: false,
+    commitOid: '',
+    shortOid: '',
+    commitSummary: '',
+    relPath: '',
+    snapshot: null,
+    focusLine: 1
+  };
+  @StorageLink(UI_KEY_GIT_BLAME_VIEWER) gitBlameViewer: GitBlameViewerState = {
+    visible: false,
+    loading: false,
+    revSpec: '',
+    revOid: '',
+    revShortOid: '',
+    relPath: '',
+    blame: null,
+    contentUtf8: '',
+    contentOversize: false,
+    contentBinary: false,
+    selectedCommitOid: '',
+    focusLine: 1,
+    errorMessage: ''
+  };
+  @StorageLink(UI_KEY_ACTIVE_TAB_PATH) activeTabRelPath: string = '';
+  @StorageLink(UI_KEY_GIT_PANEL) gitPanel: GitPanelState = {
+    loadingRepo: false,
+    runtimeAvailable: true,
+    repo: {
+      ok: true,
+      available: true,
+      isGitRepo: false,
+      headRef: '',
+      headBranch: '',
+      headOid: '',
+      headShortOid: '',
+      isDetached: false,
+      isUnborn: false,
+      isBare: false,
+      branches: [],
+      tags: [],
+      errorMessage: ''
+    },
+    activeSubTab: 'STATUS',
+    selectedRef: '',
+    filterCurrentFileOnly: false,
+    filterRelPath: '',
+    commits: [],
+    commitsHasMore: false,
+    commitsLoading: false,
+    selectedCommitOid: '',
+    commitDetailLoading: false,
+    commitDetail: null,
+    statusLoading: false,
+    workingStatus: {
+      ok: true,
+      headOid: '',
+      truncated: false,
+      entries: [],
+      errorMessage: ''
+    },
+    compareBaseRef: '',
+    compareTargetRef: '',
+    compareLoading: false,
+    compareSummary: null,
+    errorBanner: ''
+  };
+  @StorageLink(UI_KEY_SPLIT_LAYOUT) splitLayout: SplitPaneLayoutState = {
+    supported: false,
+    enabled: false,
+    activePaneId: 0,
+    splitRatio: 0.5,
+    sidebarWidthVp: 260,
+    lastFocusedMdRelPath: ''
+  };
+  @StorageLink(UI_KEY_PANE0_TABS) pane0Tabs: Array<TabViewState> = [];
+  @StorageLink(UI_KEY_PANE0_ACTIVE_TAB_PATH) pane0ActiveTabRelPath: string = '';
+  @StorageLink(UI_KEY_PANE1_TABS) pane1Tabs: Array<TabViewState> = [];
+  @StorageLink(UI_KEY_PANE1_ACTIVE_TAB_PATH) pane1ActiveTabRelPath: string = '';
+  @StorageLink(UI_KEY_SAFE_TOP_VP) safeTopVp: number = 0;
+  @StorageLink(UI_KEY_SAFE_BOTTOM_VP) safeBottomVp: number = 0;
   @State windowWidthVp: number = 1024;
+  @State windowHeightVp: number = 768;
+  @State readingAreaWidthVp: number = 760;
+  @State readingAreaHeightVp: number = 680;
 
   private getStore(): WorkspaceStore {
     return WorkspaceStore.getInstance();
@@ -119,6 +241,34 @@ struct WorkspacePage {
 
   private getPalette(): ThemePalette {
     return getThemePalette(this.colorMode);
+  }
+
+  private isLandscapeSplit(): boolean {
+    return this.windowWidthVp >= this.windowHeightVp;
+  }
+
+  private getTotalOpenedTabCount(): number {
+    return this.pane0Tabs.length + this.pane1Tabs.length;
+  }
+
+  private getActivePaneTabPath(): string {
+    return this.splitLayout.activePaneId === 1
+      ? this.pane1ActiveTabRelPath
+      : this.pane0ActiveTabRelPath;
+  }
+
+  private getActivePaneTabCount(): number {
+    return this.splitLayout.activePaneId === 1
+      ? this.pane1Tabs.length
+      : this.pane0Tabs.length;
+  }
+
+  private getPane0Weight(): number {
+    return Math.max(200, Math.round(this.splitLayout.splitRatio * 1000));
+  }
+
+  private getPane1Weight(): number {
+    return Math.max(200, Math.round((1 - this.splitLayout.splitRatio) * 1000));
   }
 
   private getBreakpoint(): LayoutBreakpoint {
@@ -174,22 +324,24 @@ struct WorkspacePage {
   @Builder
   private buildActivityRail() {
     Column() {
-      // Top 4 pure workbench entries (Explorer / Outline[M3] / ProjectSearch[M3] / SymbolSearch[M4])
+      // Top 5 pure workbench entries (Explorer / Outline[M3] / ProjectSearch[M3] / SymbolSearch[M4] / Git[Phase1])
       Column({ space: 6 }) {
         this.buildRailIconButton($r('sys.symbol.folder'), 'EXPLORER');
         this.buildRailIconButton($r('sys.symbol.list_bullet'), 'OUTLINE');
         this.buildRailIconButton($r('sys.symbol.magnifyingglass'), 'PROJECT_SEARCH');
         this.buildRailIconButton($r('sys.symbol.dot_grid_2x2'), 'SYMBOL_SEARCH');
+        this.buildRailIconButton($r('sys.symbol.arrow_triangle_merge'), 'GIT');
       }
       .padding({ top: 8 })
 
       Blank()
 
-      // Bottom 5th entry: Projects & Sandbox Center
-      Column() {
+      // Bottom entries: Theme Toggle (Sun/Moon) directly above Projects & Sandbox Center
+      Column({ space: 6 }) {
+        this.buildRailThemeToggleButton();
         this.buildRailIconButton($r('sys.symbol.archivebox'), 'SANDBOX_PROJECTS');
       }
-      .padding({ bottom: 10 })
+      .padding({ bottom: 10 + this.safeBottomVp })
     }
     .width(this.getBreakpoint() === 'EXPANDED' ? 48 : 44)
     .height('100%')
@@ -198,26 +350,66 @@ struct WorkspacePage {
   }
 
   @Builder
-  private buildRailIconButton(symbolRes: Resource, section: SidebarSection) {
-    Button() {
-      SymbolGlyph(symbolRes)
-        .fontSize(20)
-        .fontColor([
-          this.isRailSectionActive(section)
-            ? this.getPalette().accentPrimary
-            : this.getPalette().textSecondary
-        ])
+  private buildRailThemeToggleButton() {
+    Button({ type: ButtonType.Normal, stateEffect: false }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Column()
+          .width(38)
+          .height(38)
+          .borderRadius(8)
+          .backgroundColor(this.getPalette().accentPrimarySubtle)
+          .opacity(this.getPalette().isDark ? 1 : 0)
+          .animation(LOCAL_COLOR_ANIM)
+
+        SymbolGlyph(
+          this.getPalette().isDark ? $r('sys.symbol.moon') : $r('sys.symbol.sun_max')
+        )
+          .fontSize(20)
+          .fontColor([
+            this.getPalette().isDark ? this.getPalette().accentText : '#D97706'
+          ])
+      }
+      .width(38)
+      .height(38)
     }
-    .type(ButtonType.Normal)
     .width(38)
     .height(38)
-    .backgroundColor(
-      this.isRailSectionActive(section)
-        ? this.getPalette().accentPrimarySubtle
-        : Color.Transparent
-    )
+    .padding(0)
+    .backgroundColor(Color.Transparent)
     .borderRadius(8)
-    .animation(LOCAL_COLOR_ANIM)
+    .onClick(() => {
+      this.getStore().toggleThemeColorMode();
+    })
+  }
+
+  @Builder
+  private buildRailIconButton(symbolRes: Resource, section: SidebarSection) {
+    Button({ type: ButtonType.Normal, stateEffect: false }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Column()
+          .width(38)
+          .height(38)
+          .borderRadius(8)
+          .backgroundColor(this.getPalette().accentPrimarySubtle)
+          .opacity(this.isRailSectionActive(section) ? 1 : 0)
+          .animation(LOCAL_COLOR_ANIM)
+
+        SymbolGlyph(symbolRes)
+          .fontSize(20)
+          .fontColor([
+            this.isRailSectionActive(section)
+              ? this.getPalette().accentText
+              : this.getPalette().textSecondary
+          ])
+      }
+      .width(38)
+      .height(38)
+    }
+    .width(38)
+    .height(38)
+    .padding(0)
+    .backgroundColor(Color.Transparent)
+    .borderRadius(8)
     .onClick(() => {
       this.onRailClick(section);
     })
@@ -244,6 +436,14 @@ struct WorkspacePage {
           .transition(createSidebarSectionTransition())
       } else if (this.activeSidebarSection === 'PROJECT_SEARCH') {
         ProjectSearchPanel({
+          isTouchCompact: isTouchCompact,
+          showCloseDrawerBtn: showClose
+        })
+          .width('100%')
+          .height('100%')
+          .transition(createSidebarSectionTransition())
+      } else if (this.activeSidebarSection === 'GIT') {
+        GitSidebarPanel({
           isTouchCompact: isTouchCompact,
           showCloseDrawerBtn: showClose
         })
@@ -340,7 +540,7 @@ struct WorkspacePage {
           )
           .fontColor(
             this.historyDropdownOpen
-              ? this.getPalette().accentPrimary
+              ? this.getPalette().accentText
               : this.getPalette().textPrimary
           )
           .border({
@@ -408,6 +608,63 @@ struct WorkspacePage {
 
       Blank()
 
+      // Split-pane toggle + single unified "已打开标签" dropdown (PC / 2in1 / Pad only)
+      if (this.splitLayout.supported) {
+        if (this.splitLayout.enabled) {
+          Button(`▾ 已打开标签 (${this.getTotalOpenedTabCount()})`)
+            .type(ButtonType.Normal)
+            .height(30)
+            .fontSize(11)
+            .padding({ left: 8, right: 8 })
+            .backgroundColor(this.getPalette().bgCard)
+            .fontColor(this.getPalette().textPrimary)
+            .border({ width: 1, color: this.getPalette().borderSubtle, radius: 6 })
+            .bindMenu(this.buildUnifiedOpenedTabsMenu())
+        }
+
+        Button() {
+          Row({ space: 4 }) {
+            SymbolGlyph(
+              this.isLandscapeSplit()
+                ? $r('sys.symbol.rectangle_grid_2x1')
+                : $r('sys.symbol.uiwindow_split_1x2')
+            )
+              .fontSize(13)
+              .fontColor([
+                this.splitLayout.enabled
+                  ? this.getPalette().accentText
+                  : this.getPalette().textPrimary
+              ])
+            Text(this.splitLayout.enabled ? '单栏' : '分栏')
+              .fontSize(11)
+              .fontColor(
+                this.splitLayout.enabled
+                  ? this.getPalette().accentText
+                  : this.getPalette().textPrimary
+              )
+          }
+        }
+        .type(ButtonType.Normal)
+        .height(30)
+        .padding({ left: 8, right: 8 })
+        .backgroundColor(
+          this.splitLayout.enabled
+            ? this.getPalette().accentPrimarySubtle
+            : this.getPalette().bgCard
+        )
+        .border({
+          width: 1,
+          color: this.splitLayout.enabled
+            ? this.getPalette().accentPrimary
+            : this.getPalette().borderSubtle,
+          radius: 6
+        })
+        .animation(LOCAL_COLOR_ANIM)
+        .onClick(() => {
+          this.getStore().toggleSplitPane();
+        })
+      }
+
       this.buildReaderViewControls();
 
       if (this.getBreakpoint() === 'COMPACT') {
@@ -474,6 +731,27 @@ struct WorkspacePage {
       }
 
       this.buildReaderViewControls();
+
+      Button() {
+        SymbolGlyph(
+          this.getPalette().isDark ? $r('sys.symbol.moon') : $r('sys.symbol.sun_max')
+        )
+          .fontSize(16)
+          .fontColor([
+            this.getPalette().isDark ? this.getPalette().accentText : '#D97706'
+          ])
+      }
+      .type(ButtonType.Normal)
+      .width(30)
+      .height(30)
+      .padding(0)
+      .backgroundColor(this.getPalette().bgCard)
+      .border({ width: 1, color: this.getPalette().borderSubtle, radius: 6 })
+      .borderRadius(6)
+      .animation(LOCAL_COLOR_ANIM)
+      .onClick(() => {
+        this.getStore().toggleThemeColorMode();
+      })
     }
     .width('100%')
     .height(48)
@@ -498,7 +776,7 @@ struct WorkspacePage {
           )
           .fontColor(
             this.inFileSearch.visible
-              ? this.getPalette().accentPrimary
+              ? this.getPalette().accentText
               : this.getPalette().textPrimary
           )
           .border({
@@ -524,6 +802,48 @@ struct WorkspacePage {
           .onClick(() => {
             this.getStore().openGotoLineDialog();
           })
+
+        if (
+          this.mode === 'PROJECT_ACTIVE' &&
+          this.gitPanel.repo.isGitRepo &&
+          !this.gitPanel.repo.isUnborn &&
+          this.activeTabRelPath.length > 0
+        ) {
+          Button('Blame')
+            .type(ButtonType.Normal)
+            .height(30)
+            .fontSize(11)
+            .padding({ left: 7, right: 7 })
+            .backgroundColor(
+              this.gitBlameViewer.visible
+                ? this.getPalette().accentPrimarySubtle
+                : this.getPalette().bgCard
+            )
+            .fontColor(
+              this.gitBlameViewer.visible
+                ? this.getPalette().accentText
+                : this.getPalette().textPrimary
+            )
+            .border({
+              width: 1,
+              color: this.gitBlameViewer.visible
+                ? this.getPalette().accentPrimary
+                : this.getPalette().borderSubtle,
+              radius: 6
+            })
+            .animation(LOCAL_COLOR_ANIM)
+            .onClick(() => {
+              if (
+                this.gitBlameViewer.visible &&
+                this.gitBlameViewer.relPath === this.activeTabRelPath &&
+                this.gitBlameViewer.revSpec.length === 0
+              ) {
+                this.getStore().closeGitBlameViewer();
+              } else {
+                this.getStore().openBlameForActiveTab();
+              }
+            })
+        }
       }
 
       Button(this.activeSoftWrap ? '换行:开' : '换行:关')
@@ -589,12 +909,13 @@ struct WorkspacePage {
         })
 
       Column() {
-        // 4 segmented tabs in Compact drawer: 文件树 | 大纲 | 项目搜索 | 符号搜索
-        Row({ space: 4 }) {
-          this.buildCompactDrawerSegment('文件树', 'EXPLORER');
+        // 5 segmented tabs in Compact drawer: 文件 | 大纲 | 搜索 | 符号 | Git
+        Row({ space: 3 }) {
+          this.buildCompactDrawerSegment('文件', 'EXPLORER');
           this.buildCompactDrawerSegment('大纲', 'OUTLINE');
-          this.buildCompactDrawerSegment('项目搜索', 'PROJECT_SEARCH');
-          this.buildCompactDrawerSegment('符号搜索', 'SYMBOL_SEARCH');
+          this.buildCompactDrawerSegment('搜索', 'PROJECT_SEARCH');
+          this.buildCompactDrawerSegment('符号', 'SYMBOL_SEARCH');
+          this.buildCompactDrawerSegment('Git', 'GIT');
         }
         .width('100%')
         .padding(6)
@@ -607,11 +928,11 @@ struct WorkspacePage {
         .layoutWeight(1)
         .width('100%')
 
-        // Bottom link to Projects & Sandbox Management
-        Row() {
+        // Bottom link to Projects & Sandbox Management + Theme Toggle on compact screens
+        Row({ space: 8 }) {
           Button('项目列表与沙箱存储管理')
             .type(ButtonType.Normal)
-            .width('100%')
+            .layoutWeight(1)
             .height(38)
             .fontSize(12)
             .backgroundColor(this.getPalette().bgCard)
@@ -624,9 +945,30 @@ struct WorkspacePage {
               store.showSandboxViewInWelcome = true;
               store.refreshSandboxStats();
             })
+
+          Button() {
+            SymbolGlyph(
+              this.getPalette().isDark ? $r('sys.symbol.moon') : $r('sys.symbol.sun_max')
+            )
+              .fontSize(18)
+              .fontColor([
+                this.getPalette().isDark ? this.getPalette().accentText : '#D97706'
+              ])
+          }
+          .type(ButtonType.Normal)
+          .width(38)
+          .height(38)
+          .padding(0)
+          .backgroundColor(this.getPalette().bgCard)
+          .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+          .borderRadius(8)
+          .animation(LOCAL_COLOR_ANIM)
+          .onClick(() => {
+            this.getStore().toggleThemeColorMode();
+          })
         }
         .width('100%')
-        .padding(10)
+        .padding({ left: 10, right: 10, top: 10, bottom: 10 + this.safeBottomVp })
         .backgroundColor(this.getPalette().bgRailAndTabbar)
         .border({ width: { top: 1 }, color: this.getPalette().borderSubtle })
       }
@@ -645,28 +987,38 @@ struct WorkspacePage {
 
   @Builder
   private buildCompactDrawerSegment(label: string, targetSection: SidebarSection) {
-    Button(label)
-      .type(ButtonType.Normal)
-      .layoutWeight(1)
-      .height(30)
-      .fontSize(11)
-      .backgroundColor(
-        this.activeSidebarSection === targetSection
-          ? this.getPalette().accentPrimary
-          : Color.Transparent
-      )
-      .fontColor(
-        this.activeSidebarSection === targetSection
-          ? '#FFFFFF'
-          : this.getPalette().textSecondary
-      )
-      .borderRadius(6)
-      .animation(LOCAL_COLOR_ANIM)
-      .onClick(() => {
-        const store: WorkspaceStore = this.getStore();
-        store.activeSidebarSection = targetSection;
-        store.notifyUiRefresh();
-      })
+    Button({ type: ButtonType.Normal, stateEffect: false }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .borderRadius(6)
+          .backgroundColor(this.getPalette().accentPrimary)
+          .opacity(this.activeSidebarSection === targetSection ? 1 : 0)
+          .animation(LOCAL_COLOR_ANIM)
+
+        Text(label)
+          .fontSize(11)
+          .fontColor(
+            this.activeSidebarSection === targetSection
+              ? '#FFFFFF'
+              : this.getPalette().textSecondary
+          )
+          .maxLines(1)
+      }
+      .width('100%')
+      .height('100%')
+    }
+    .layoutWeight(1)
+    .height(30)
+    .padding(0)
+    .backgroundColor(Color.Transparent)
+    .borderRadius(6)
+    .onClick(() => {
+      const store: WorkspaceStore = this.getStore();
+      store.activeSidebarSection = targetSection;
+      store.notifyUiRefresh();
+    })
   }
 
   private extractHistoryFileName(relPath: string): string {
@@ -740,7 +1092,7 @@ struct WorkspacePage {
                     Text(idx === this.navHistory.cursor ? '✓' : ' ')
                       .fontSize(11)
                       .fontWeight(FontWeight.Bold)
-                      .fontColor(this.getPalette().accentPrimary)
+                      .fontColor(this.getPalette().accentText)
                       .width(14)
 
                     Column({ space: 1 }) {
@@ -798,7 +1150,7 @@ struct WorkspacePage {
       .margin({
         top: 46,
         left: this.getBreakpoint() === 'EXPANDED'
-          ? (this.sidebarCollapsedDesktop ? 56 : 316)
+          ? (this.sidebarCollapsedDesktop ? 56 : this.splitLayout.sidebarWidthVp + 56)
           : (this.getBreakpoint() === 'MEDIUM' ? 52 : 12)
       })
       .backgroundColor(this.getPalette().bgOverlayMenu)
@@ -811,6 +1163,89 @@ struct WorkspacePage {
     .transition(TransitionEffect.IDENTITY.animation({ duration: DURATION_LOCAL_MS }))
   }
 
+  @Builder
+  private buildUnifiedOpenedTabsMenu() {
+    Menu() {
+      MenuItemGroup({
+        header: this.splitLayout.activePaneId === 0
+          ? `分栏 1 · 当前焦点 (${this.pane0Tabs.length})`
+          : `分栏 1 (${this.pane0Tabs.length})`
+      }) {
+        if (this.pane0Tabs.length === 0) {
+          MenuItem({ content: '暂无打开标签' })
+            .enabled(false)
+        } else {
+          ForEach(this.pane0Tabs, (tab: TabViewState) => {
+            MenuItem({
+              content:
+                tab.relPath === this.pane0ActiveTabRelPath
+                  ? `✓ ${tab.disambiguatedTitle} (${tab.relPath})`
+                  : `${tab.disambiguatedTitle} (${tab.relPath})`
+            })
+              .onClick(() => {
+                this.getStore().activateTabInPane(tab.relPath, 0);
+              })
+          }, (tab: TabViewState) => `u0:${tab.relPath}:${tab.disambiguatedTitle}:${tab.relPath === this.pane0ActiveTabRelPath}`)
+        }
+      }
+
+      MenuItemGroup({
+        header: this.splitLayout.activePaneId === 1
+          ? `分栏 2 · 当前焦点 (${this.pane1Tabs.length})`
+          : `分栏 2 (${this.pane1Tabs.length})`
+      }) {
+        if (this.pane1Tabs.length === 0) {
+          MenuItem({ content: '暂无打开标签' })
+            .enabled(false)
+        } else {
+          ForEach(this.pane1Tabs, (tab: TabViewState) => {
+            MenuItem({
+              content:
+                tab.relPath === this.pane1ActiveTabRelPath
+                  ? `✓ ${tab.disambiguatedTitle} (${tab.relPath})`
+                  : `${tab.disambiguatedTitle} (${tab.relPath})`
+            })
+              .onClick(() => {
+                this.getStore().activateTabInPane(tab.relPath, 1);
+              })
+          }, (tab: TabViewState) => `u1:${tab.relPath}:${tab.disambiguatedTitle}:${tab.relPath === this.pane1ActiveTabRelPath}`)
+        }
+      }
+
+      MenuItemGroup({ header: '快捷操作' }) {
+        MenuItem({ content: '关闭当前分栏标签' })
+          .enabled(this.getActivePaneTabPath().length > 0)
+          .onClick(() => {
+            const path: string = this.getActivePaneTabPath();
+            if (path.length > 0) {
+              this.getStore().closeTabInPane(path, this.splitLayout.activePaneId);
+            }
+          })
+        MenuItem({ content: '关闭当前分栏全部标签' })
+          .enabled(this.getActivePaneTabCount() > 0)
+          .onClick(() => {
+            this.getStore().closeAllTabsInPane(this.splitLayout.activePaneId);
+          })
+        MenuItem({ content: '关闭分栏' })
+          .onClick(() => {
+            this.getStore().toggleSplitPane();
+          })
+      }
+    }
+  }
+
+  @Builder
+  private buildSingleReadingPane(paneId: number, showTabDropdown: boolean) {
+    Column() {
+      TabBarView({ paneId: paneId, showOpenedTabsButton: showTabDropdown })
+      CodeViewportContainer({ paneId: paneId })
+        .layoutWeight(1)
+        .width('100%')
+    }
+    .width('100%')
+    .height('100%')
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       // Root Hierarchy Container: Stack allows Welcome <-> Project Workspace <-> Single-File Modal to cross-transition cleanly
@@ -819,7 +1254,7 @@ struct WorkspacePage {
           // Single-file mode (REQ-OPEN-05): no file tree, no project/symbol search, no tab bar
           Column() {
             this.buildSingleFileTopBar();
-            CodeViewportContainer()
+            CodeViewportContainer({ paneId: 0 })
               .layoutWeight(1)
               .width('100%')
           }
@@ -858,18 +1293,122 @@ struct WorkspacePage {
                     Column() {
                       this.buildSidebarContent(false, false);
                     }
-                    .width(260)
+                    .width(this.splitLayout.sidebarWidthVp)
                     .height('100%')
-                    .border({ width: { right: 1 }, color: this.getPalette().borderSubtle })
                     .transition(createDesktopSidebarTransition())
+
+                    ResizablePaneDivider({
+                      dragAxis: 'HORIZONTAL',
+                      onResizeDelta: (deltaVp: number) => {
+                        this.getStore().adjustSidebarWidthVp(deltaVp);
+                      },
+                      onResizeEnd: () => {
+                        this.getStore().commitSidebarWidthPersist();
+                      }
+                    })
                   }
 
                   Column() {
                     this.buildProjectTopToolbar();
-                    TabBarView()
-                    CodeViewportContainer()
-                      .layoutWeight(1)
-                      .width('100%')
+                    Stack() {
+                      if (this.splitLayout.supported && this.splitLayout.enabled) {
+                        if (this.isLandscapeSplit()) {
+                          Row() {
+                            Column() {
+                              this.buildSingleReadingPane(0, false);
+                            }
+                            .layoutWeight(this.getPane0Weight())
+                            .height('100%')
+
+                            ResizablePaneDivider({
+                              dragAxis: 'HORIZONTAL',
+                              onResizeDelta: (d: number) => {
+                                this.getStore().adjustSplitRatioByDelta(d, this.readingAreaWidthVp);
+                              },
+                              onResizeEnd: () => {
+                                this.getStore().commitSplitRatioPersist();
+                              }
+                            })
+
+                            Column() {
+                              this.buildSingleReadingPane(1, false);
+                            }
+                            .layoutWeight(this.getPane1Weight())
+                            .height('100%')
+                          }
+                          .width('100%')
+                          .height('100%')
+                        } else {
+                          Column() {
+                            Column() {
+                              this.buildSingleReadingPane(0, false);
+                            }
+                            .layoutWeight(this.getPane0Weight())
+                            .width('100%')
+
+                            ResizablePaneDivider({
+                              dragAxis: 'VERTICAL',
+                              onResizeDelta: (d: number) => {
+                                this.getStore().adjustSplitRatioByDelta(d, this.readingAreaHeightVp);
+                              },
+                              onResizeEnd: () => {
+                                this.getStore().commitSplitRatioPersist();
+                              }
+                            })
+
+                            Column() {
+                              this.buildSingleReadingPane(1, false);
+                            }
+                            .layoutWeight(this.getPane1Weight())
+                            .width('100%')
+                          }
+                          .width('100%')
+                          .height('100%')
+                        }
+                      } else {
+                        this.buildSingleReadingPane(0, true);
+                      }
+
+                      if (this.gitDiffViewer.visible) {
+                        GitDiffViewer({
+                          isCompact: this.getBreakpoint() === 'COMPACT'
+                        })
+                          .width('100%')
+                          .height('100%')
+                          .transition(createHierarchyForwardTransition())
+                      }
+
+                      if (this.gitBlobViewer.visible) {
+                        GitBlobViewer({
+                          isCompact: this.getBreakpoint() === 'COMPACT'
+                        })
+                          .width('100%')
+                          .height('100%')
+                          .transition(createHierarchyForwardTransition())
+                      }
+
+                      if (this.gitBlameViewer.visible) {
+                        GitBlameViewer({
+                          isCompact: this.getBreakpoint() === 'COMPACT'
+                        })
+                          .width('100%')
+                          .height('100%')
+                          .transition(createHierarchyForwardTransition())
+                      }
+                    }
+                    .layoutWeight(1)
+                    .width('100%')
+                    .clip(true)
+                    .onAreaChange((_oldArea: Area, newArea: Area) => {
+                      const w: number = Number(newArea.width);
+                      const h: number = Number(newArea.height);
+                      if (w > 0 && Math.abs(w - this.readingAreaWidthVp) > 1) {
+                        this.readingAreaWidthVp = w;
+                      }
+                      if (h > 0 && Math.abs(h - this.readingAreaHeightVp) > 1) {
+                        this.readingAreaHeightVp = h;
+                      }
+                    })
 
                     if (
                       this.referencesPanel.visible &&
@@ -999,7 +1538,7 @@ struct WorkspacePage {
         .width('92%')
         .constraintSize({ maxWidth: 560 })
         .padding({ left: 12, right: 8, top: 8, bottom: 8 })
-        .margin({ bottom: 16 })
+        .margin({ bottom: 16 + this.safeBottomVp })
         .backgroundColor(
           this.toastIsError
             ? this.getPalette().bannerDangerBg
@@ -1026,10 +1565,20 @@ struct WorkspacePage {
     }
     .width('100%')
     .height('100%')
+    .padding({ top: this.safeTopVp })
+    .backgroundColor(
+      this.mode === 'WELCOME_IDLE' || this.showSandboxViewInWelcome
+        ? this.getPalette().bgCanvas
+        : this.getPalette().bgRailAndTabbar
+    )
     .onAreaChange((_oldArea: Area, newArea: Area) => {
       const w: number = Number(newArea.width);
+      const h: number = Number(newArea.height);
       if (w > 0 && Math.abs(w - this.windowWidthVp) > 1) {
         this.windowWidthVp = w;
+      }
+      if (h > 0 && Math.abs(h - this.windowHeightVp) > 1) {
+        this.windowHeightVp = h;
       }
     })
   }

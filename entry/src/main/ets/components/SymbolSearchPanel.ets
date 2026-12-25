@@ -8,6 +8,7 @@ import {
 import {
   UI_KEY_ACTIVE_PROJECT,
   UI_KEY_INDEX_STATUS,
+  UI_KEY_SAFE_BOTTOM_VP,
   UI_KEY_SYMBOL_SEARCH,
   WorkspaceStore
 } from '../state/WorkspaceStore';
@@ -45,6 +46,7 @@ export struct SymbolSearchPanel {
     totalMatches: 0,
     items: []
   };
+  @StorageLink(UI_KEY_SAFE_BOTTOM_VP) safeBottomVp: number = 0;
   @Prop isTouchCompact: boolean = false;
   @Prop showCloseDrawerBtn: boolean = false;
 
@@ -127,7 +129,7 @@ export struct SymbolSearchPanel {
     Column() {
       // Header (36vp)
       Row({ space: 4 }) {
-        Text('符号搜索')
+        Text('当前项目符号搜索')
           .fontSize(12)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.getPalette().textPrimary)
@@ -171,6 +173,21 @@ export struct SymbolSearchPanel {
       .height(36)
       .padding({ left: 10, right: 6 })
       .border({ width: { bottom: 1 }, color: this.getPalette().borderSubtle })
+
+      // Scope indicator pinned to currently open project only
+      if (this.activeProject !== null) {
+        Row() {
+          Text(`范围: 当前项目「${this.activeProject.displayName}」`)
+            .fontSize(10)
+            .fontColor(this.getPalette().textSecondary)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
+        .width('100%')
+        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+        .border({ width: { bottom: 1 }, color: this.getPalette().borderSubtle })
+      }
 
       // Mandatory Indexing Progress Banner (AT-SEARCH-05 item 1)
       if (this.shouldShowIndexingBanner()) {
@@ -228,7 +245,7 @@ export struct SymbolSearchPanel {
           )
           .fontColor(
             this.symbolSearch.caseSensitive
-              ? this.getPalette().accentPrimary
+              ? this.getPalette().accentText
               : this.getPalette().textSecondary
           )
           .border({
@@ -284,11 +301,11 @@ export struct SymbolSearchPanel {
         !this.symbolSearch.hasSearched
       ) {
         Column({ space: 6 }) {
-          Text('SQLite 真实符号检索')
+          Text('当前项目 SQLite 真实符号检索')
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.getPalette().textSecondary)
-          Text('仅检索语法树解析的真实符号（类、结构体、接口、枚举、方法、函数、属性、变量与信号），绝不混入注释或普通文本。')
+          Text('仅检索当前打开项目内语法树解析的真实符号（不包含其他历史项目），绝不混入注释或普通文本。')
             .fontSize(11)
             .fontColor(this.getPalette().textMuted)
             .textAlign(TextAlign.Center)
@@ -296,7 +313,7 @@ export struct SymbolSearchPanel {
           if (this.indexStatus.state === 'READY') {
             Text(`当前已索引 ${this.indexStatus.totalSymbols} 个符号`)
               .fontSize(10)
-              .fontColor(this.getPalette().accentPrimary)
+              .fontColor(this.getPalette().accentText)
               .padding({ top: 4 })
           }
         }
@@ -335,6 +352,7 @@ export struct SymbolSearchPanel {
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)
+        .contentEndOffset(this.safeBottomVp)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
     }

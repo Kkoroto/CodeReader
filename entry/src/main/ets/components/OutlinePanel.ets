@@ -8,6 +8,7 @@ import {
   UI_KEY_ACTIVE_DOC_META,
   UI_KEY_ACTIVE_DOC_STRUCTURE,
   UI_KEY_OUTLINE_ROWS,
+  UI_KEY_SAFE_BOTTOM_VP,
   WORKSPACE_REVISION_KEY,
   WorkspaceStore
 } from '../state/WorkspaceStore';
@@ -70,7 +71,7 @@ function getOutlineKindBadgeColor(kind: string, palette: ThemePalette): string {
     upper === 'JSON_OBJECT' ||
     upper === 'OBJECT'
   ) {
-    return palette.accentPrimary;
+    return palette.accentText;
   }
   if (upper === 'METHOD' || upper === 'FUNCTION' || upper === 'JSON_ARRAY' || upper === 'ARRAY') {
     return palette.badgeSandboxText;
@@ -172,7 +173,7 @@ struct OutlineRowView {
 
         Text(`:L${this.node.startLine}`)
           .fontSize(10)
-          .fontColor(this.isActive ? this.getPalette().accentPrimary : this.getPalette().textMuted)
+          .fontColor(this.isActive ? this.getPalette().accentText : this.getPalette().textMuted)
       }
       .layoutWeight(1)
       .height('100%')
@@ -184,7 +185,7 @@ struct OutlineRowView {
     .width('100%')
     .height(this.isTouchCompact ? 38 : 28)
     .padding({ left: 6, right: 8 })
-    .backgroundColor(this.isActive ? this.getPalette().highlightActiveLine : Color.Transparent)
+    .backgroundColor(this.isActive ? this.getPalette().highlightActiveLine : this.getPalette().bgSidebar)
     .border({
       width: { left: this.isActive ? 2 : 0 },
       color: this.getPalette().accentPrimary
@@ -199,6 +200,7 @@ export struct OutlinePanel {
   @StorageLink(UI_KEY_ACTIVE_DOC_META) activeDocMeta: DocumentMetaModel | null = null;
   @StorageLink(UI_KEY_ACTIVE_DOC_STRUCTURE) activeDocStructure: DocumentStructureModel | null = null;
   @StorageLink(UI_KEY_OUTLINE_ROWS) @Watch('onOutlineRowsChanged') outlineRows: Array<FlattenedOutlineRow> = [];
+  @StorageLink(UI_KEY_SAFE_BOTTOM_VP) safeBottomVp: number = 0;
   @Prop isTouchCompact: boolean = false;
   @Prop showCloseDrawerBtn: boolean = false;
 
@@ -298,6 +300,7 @@ export struct OutlinePanel {
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)
+        .contentEndOffset(this.safeBottomVp)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
       .width('100%')

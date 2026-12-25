@@ -10,10 +10,11 @@ All components use permissive licenses (**zero GPL / AGPL / LGPL**).
 | minizip-ng & zlib | Zlib deflate decompression | Zlib License |
 | LLVM / libclang | 19.1.7 (unmodified upstream C API) | Apache-2.0 WITH LLVM-exception |
 | oxc & oxc_resolver | 0.164.0 / 11.25.1 | MIT License |
+| gitoxide (`gix`) | v0.70 (pure-offline read-only `cdylib`, zero network/OpenSSL) | MIT OR Apache-2.0 |
 
 ---
 
-## 1. MIT License (Tree-sitter, Language Grammars, oxc, oxc_resolver)
+## 1. MIT License (Tree-sitter, Language Grammars, oxc, oxc_resolver, gitoxide)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -55,7 +56,7 @@ freely, subject to the following restrictions:
 
 ---
 
-## 3. Apache License 2.0 WITH LLVM-exception (LLVM / libclang)
+## 3. Apache License 2.0 (LLVM / libclang with LLVM-exception, gitoxide / gix)
 
 Apache License
 Version 2.0, January 2004

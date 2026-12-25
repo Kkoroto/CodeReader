@@ -13,8 +13,11 @@
 #include <native_drawing/drawing_text_declaration.h>
 #include <native_drawing/drawing_types.h>
 #include <native_vsync/native_vsync.h>
+#include <native_window/external_window.h>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "parser/syntax_types.h"
@@ -25,8 +28,17 @@
 
 namespace codereader::render {
 
+enum class GitMarkerKind : uint8_t { ADD = 0, MOD = 1, DEL = 2 };
+
+struct GitGutterMarker {
+    GitMarkerKind kind = GitMarkerKind::MOD;
+    uint32_t start_line = 1; // 1-based physical line (0 allowed for DEL at top of file)
+    uint32_t end_line = 1;   // 1-based inclusive
+};
+
 struct ViewportEvent {
-    std::string type; // "TAP" | "CONTEXT_MENU" | "DRAG_SELECTING" | "SELECTION_READY" | "CTRL_CLICK" | "PINCH_ZOOM" | "SCROLL_STATE" | "FOLD_CHANGED"
+    std::string type; // "TAP" | "CONTEXT_MENU" | "DRAG_SELECTING" | "SELECTION_READY" | "CTRL_CLICK" | "PINCH_ZOOM" | "SCROLL_STATE" | "FOLD_CHANGED" | "PANE_FOCUS"
+    int32_t pane_id = 0;
     std::string doc_key;
     uint32_t line = 1;       // 1-based physical line
     uint32_t col = 0;        // 0-based Unicode char column
@@ -110,7 +122,17 @@ struct CachedLineTypography {
 
 class CodeDisplayCanvas {
 public:
+    explicit CodeDisplayCanvas(int32_t pane_id, std::string surface_id);
+    ~CodeDisplayCanvas();
+    CodeDisplayCanvas(const CodeDisplayCanvas&) = delete;
+    CodeDisplayCanvas& operator=(const CodeDisplayCanvas&) = delete;
+    CodeDisplayCanvas(CodeDisplayCanvas&&) = delete;
+    CodeDisplayCanvas& operator=(CodeDisplayCanvas&&) = delete;
+
     static CodeDisplayCanvas& Instance();
+
+    int32_t PaneId() const { return pane_id_; }
+    const std::string& SurfaceId() const { return surface_id_; }
 
     void BindXComponent(OH_NativeXComponent* xcomp);
     void SetEventCallback(std::function<void(const ViewportEvent&)> cb);
@@ -146,6 +168,11 @@ public:
     void ClearFoldStateForDoc(const std::string& doc_key);
     void ClearFoldStateByPrefix(const std::string& prefix);
 
+    // Phase 1 Git Gutter Change Markers
+    void SetGitGutterMarkers(const std::string& doc_key, const std::string& markers_json);
+    void ClearGitGutterMarkersForDoc(const std::string& doc_key);
+    void ClearGitGutterMarkersByPrefix(const std::string& prefix);
+
     std::string CurrentDocKey() const;
     void CenterMatchIfCurrent(
         const std::string& doc_key,
@@ -164,9 +191,6 @@ public:
     void OnVSyncFrame(long long timestamp);
 
 private:
-    CodeDisplayCanvas();
-    ~CodeDisplayCanvas();
-
     struct TextPos {
         uint32_t line_idx = 0;
         uint32_t char_col = 0;
@@ -185,6 +209,62 @@ private:
         uint32_t window_start_char_col = 0;
         double window_prefix_px = 0.0;
     };
+
+    struct ShadowFrameState {
+        bool valid = false;
+        uint64_t doc_epoch = 0;
+        uint64_t syntax_epoch = 0;
+        uint64_t state_mutation_seq = 0;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        double gutter_width_px = 0.0;
+        double scroll_x_px = 0.0;
+        double overscroll_x_px = 0.0;
+        double font_size_px = 0.0;
+        bool is_dark_theme = true;
+        bool soft_wrap = false;
+        const void* search_index_ptr = nullptr;
+        int32_t search_active_index = -1;
+        std::vector<std::pair<uint32_t, int32_t>> line_y_entries;
+    };
+
+    struct MappedBufferEntry {
+        void* ptr = nullptr;
+        size_t size = 0;
+        int fd = -1;
+        int32_t stride = 0;
+    };
+
+    void ApplyHighRefreshRateLocked();
+    bool EnsureShadowBufferLocked(uint32_t w, uint32_t h);
+    void DestroyShadowBufferLocked();
+    void UnmapAllBuffersLocked();
+    void EnsureReusableDrawingPrimitivesLocked();
+    void DestroyReusableDrawingPrimitivesLocked();
+    void SetReusableRectLocked(float l, float t, float r, float b);
+    void DrawSolidRectLocked(OH_Drawing_Canvas* canvas, float l, float t, float r, float b, uint32_t argb);
+    void DrawBorderRectLocked(
+        OH_Drawing_Canvas* canvas,
+        float l,
+        float t,
+        float r,
+        float b,
+        uint32_t argb,
+        float width_px);
+    void PaintTextBoxesForCharRangeLocked(
+        OH_Drawing_Canvas* canvas,
+        OH_Drawing_Typography* typo,
+        const text::ExpandedLineMapping& mapping,
+        uint32_t window_start_col,
+        uint32_t global_start_col,
+        uint32_t global_end_col,
+        double draw_x,
+        double cur_y,
+        uint32_t fill_argb,
+        uint32_t border_argb = 0,
+        float border_width = 0.0f);
+    void EnsureCachedChevronsLocked(OH_Drawing_FontCollection* font_col);
+    void DestroyCachedChevronsLocked();
 
     void RequestVSyncLocked();
     void RenderFrameLocked();
@@ -228,6 +308,9 @@ private:
     void EmitEvent(const ViewportEvent& ev);
     void LongPressWorkerLoop();
 
+    int32_t pane_id_ = 0;
+    std::string surface_id_;
+
     mutable std::mutex mutex_;
     OH_NativeXComponent* xcomp_ = nullptr;
     void* native_window_ = nullptr;
@@ -263,15 +346,46 @@ private:
     std::unordered_map<std::string, std::vector<FoldRange>> collapsed_by_doc_;
     FoldProjectionMap fold_map_;
 
+    // Phase 1 Git Gutter Change Markers keyed by docKey
+    std::unordered_map<std::string, std::vector<GitGutterMarker>> git_markers_by_doc_;
+
     bool has_bracket_highlight_ = false;
     TextPos bracket_primary_{0, 0};
     TextPos bracket_partner_{0, 0};
     bool bracket_is_matched_ = false;
 
-    LruCache256<LineTypoCacheKey, CachedLineTypography, LineTypoCacheKeyHash> typo_cache_{256};
+    LruCache256<LineTypoCacheKey, CachedLineTypography, LineTypoCacheKeyHash> typo_cache_{512};
     std::vector<VisibleLineEntry> visible_lines_;
 
+    // Plan A Pillar 1: Cached CPU RAM shadow framebuffer (eliminates DMA CPU reads)
+    std::vector<uint8_t> shadow_pixels_;
+    uint32_t shadow_width_ = 0;
+    uint32_t shadow_height_ = 0;
+    uint32_t shadow_stride_ = 0;
+    OH_Drawing_Bitmap* shadow_bitmap_ = nullptr;
+    OH_Drawing_Canvas* shadow_canvas_ = nullptr;
+
+    // Plan A Pillar 2: Integer-snapped incremental vertical scroll pixel reuse
+    uint64_t state_mutation_seq_ = 1;
+    ShadowFrameState last_shadow_state_;
+
+    // Plan A Pillar 3: Persistent mmap cache per OHNativeWindowBuffer*
+    std::unordered_map<OHNativeWindowBuffer*, MappedBufferEntry> mapped_buffers_;
+
+    // Plan A Pillar 4: Reusable drawing primitives & cached fold chevrons / badge
+    OH_Drawing_Brush* reusable_brush_ = nullptr;
+    OH_Drawing_Pen* reusable_pen_ = nullptr;
+    OH_Drawing_Rect* reusable_rect_ = nullptr;
+    OH_Drawing_Typography* chevron_expanded_typo_ = nullptr;
+    OH_Drawing_Typography* chevron_collapsed_typo_ = nullptr;
+    OH_Drawing_Typography* chevron_expanded_active_typo_ = nullptr;
+    OH_Drawing_Typography* chevron_collapsed_active_typo_ = nullptr;
+    OH_Drawing_Typography* fold_badge_typo_ = nullptr;
+    double cached_chevron_font_px_ = -1.0;
+    bool cached_chevron_dark_ = true;
+
     uint32_t last_emitted_top_line_ = 0;
+    std::chrono::steady_clock::time_point last_scroll_event_emit_{};
     double last_frame_ms_ = 0.0;
     double avg_frame_ms_ = 0.0;
     uint32_t frame_sample_count_ = 0;
@@ -321,6 +435,43 @@ private:
 
     std::mutex cb_mutex_;
     std::function<void(const ViewportEvent&)> event_cb_;
+};
+
+class CodeDisplayCanvasManager {
+public:
+    static CodeDisplayCanvasManager& Instance();
+
+    CodeDisplayCanvas& Primary(); // pane 0 ("cr_code_surface")
+    CodeDisplayCanvas& GetByPaneId(int32_t pane_id); // 0 or 1 (clamps unknown to 0)
+    CodeDisplayCanvas* FindByXComponent(OH_NativeXComponent* xcomp);
+
+    void BindXComponent(const std::string& surface_id, OH_NativeXComponent* xcomp);
+    void SetEventCallback(std::function<void(const ViewportEvent&)> cb);
+
+    // Broadcast helpers across all instantiated panes
+    void NotifySyntaxUpdated(const std::string& doc_key);
+    void RefreshIfCurrent(const std::string& doc_key);
+    void InvalidateDocumentEpoch(uint64_t doc_epoch);
+    void ClearFoldStateForDoc(const std::string& doc_key);
+    void ClearFoldStateByPrefix(const std::string& prefix);
+    void ClearGitGutterMarkersForDoc(const std::string& doc_key);
+    void ClearGitGutterMarkersByPrefix(const std::string& prefix);
+    void CenterMatchIfCurrent(
+        const std::string& doc_key,
+        uint32_t line_idx_0based,
+        uint32_t start_char_col,
+        uint32_t end_char_col,
+        int32_t preferred_pane_id = -1);
+
+private:
+    CodeDisplayCanvasManager() = default;
+    int32_t ResolvePaneIdForSurface(const std::string& surface_id) const;
+    CodeDisplayCanvas* GetOrCreateLocked(int32_t pane_id);
+
+    mutable std::mutex mgr_mu_;
+    std::unordered_map<int32_t, std::unique_ptr<CodeDisplayCanvas>> panes_;
+    std::unordered_map<OH_NativeXComponent*, int32_t> xcomp_to_pane_;
+    std::function<void(const ViewportEvent&)> shared_event_cb_;
 };
 
 } // namespace codereader::render

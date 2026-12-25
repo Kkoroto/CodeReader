@@ -73,7 +73,7 @@ export struct InFileSearchBar {
         )
         .fontColor(
           this.inFileSearch.caseSensitive
-            ? this.getPalette().accentPrimary
+            ? this.getPalette().accentText
             : this.getPalette().textSecondary
         )
         .border({

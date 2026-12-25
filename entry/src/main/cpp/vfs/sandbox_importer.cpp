@@ -73,6 +73,11 @@ struct ScanPlan {
     uint64_t total_bytes = 0;
 };
 
+std::string JoinPath(const std::string& base, const std::string& child) {
+    if (base.empty()) return child;
+    return (base.back() == '/') ? (base + child) : (base + "/" + child);
+}
+
 ImportErrorCode ScanDirectoryRecursive(
     const std::string& root_dir,
     const std::string& rel_dir,
@@ -82,7 +87,8 @@ ImportErrorCode ScanDirectoryRecursive(
     const std::string& task_id,
     Clock::time_point& last_emit,
     ScanPlan& out_plan,
-    std::string& out_msg) {
+    std::string& out_msg,
+    bool skip_dot_git = false) {
     if (IsCancelled(cancel_token)) {
         out_msg = "Scan cancelled by user";
         return ImportErrorCode::CANCELLED;
@@ -107,6 +113,9 @@ ImportErrorCode ScanDirectoryRecursive(
         }
 
         std::string name(ent->d_name);
+        if (skip_dot_git && rel_dir.empty() && name == ".git") {
+            continue;
+        }
         std::string child_rel = rel_dir.empty() ? name : (rel_dir + "/" + name);
         std::string child_full = cur_full + "/" + name;
 
@@ -121,7 +130,7 @@ ImportErrorCode ScanDirectoryRecursive(
         if (S_ISDIR(st.st_mode)) {
             out_plan.rel_dirs.push_back(child_rel);
             ImportErrorCode sub_err = ScanDirectoryRecursive(
-                root_dir, child_rel, max_bytes, cancel_token, progress_cb, task_id, last_emit, out_plan, out_msg);
+                root_dir, child_rel, max_bytes, cancel_token, progress_cb, task_id, last_emit, out_plan, out_msg, skip_dot_git);
             if (sub_err != ImportErrorCode::OK) {
                 ::closedir(dir);
                 return sub_err;
@@ -292,7 +301,8 @@ ImportResult SandboxImporter::CopyDirectoryToSandbox(
     uint64_t max_bytes,
     const bridge::CancelToken& cancel_token,
     const bridge::ProgressCallback& progress_cb,
-    uint64_t min_free_disk_bytes) {
+    uint64_t min_free_disk_bytes,
+    bool skip_dot_git) {
     ImportResult res;
 
     if (src_dir_path.empty() || files_dir.empty() || !fs::IsSafeSingleSegment(target_project_name)) {
@@ -334,7 +344,7 @@ ImportResult SandboxImporter::CopyDirectoryToSandbox(
     Clock::time_point last_emit = Clock::now();
     std::string scan_msg;
     ImportErrorCode scan_err = ScanDirectoryRecursive(
-        src_dir_path, "", max_bytes, cancel_token, progress_cb, task_id, last_emit, plan, scan_msg);
+        src_dir_path, "", max_bytes, cancel_token, progress_cb, task_id, last_emit, plan, scan_msg, skip_dot_git);
     if (scan_err != ImportErrorCode::OK) {
         res.error_code = scan_err;
         res.message = scan_msg;
@@ -494,6 +504,360 @@ ImportResult SandboxImporter::CopyDirectoryToSandbox(
     res.error_code = ImportErrorCode::OK;
     res.message = "Directory copied to sandbox atomically";
     res.project_path = final_dir;
+    res.total_files = files_done;
+    res.total_bytes = bytes_done;
+    EmitProgress(progress_cb, task_id, "DONE", files_done, plan.files.size(), bytes_done, bytes_done, "");
+    return res;
+}
+
+ImportResult SandboxImporter::CopyDotGitIntoSandboxProject(
+    const std::string& task_id,
+    const std::string& src_dir_path,
+    const std::string& target_project_dir,
+    uint64_t max_total_bytes,
+    uint64_t existing_bytes,
+    const bridge::CancelToken& cancel_token,
+    const bridge::ProgressCallback& progress_cb,
+    uint64_t min_free_disk_bytes) {
+    ImportResult res;
+
+    if (src_dir_path.empty() || target_project_dir.empty()) {
+        res.error_code = ImportErrorCode::IO_ERROR;
+        res.message = "Invalid source directory or target project directory";
+        EmitProgress(progress_cb, task_id, "ERROR", 0, 0, 0, 0, "");
+        return res;
+    }
+
+    if (!fs::IsDirectoryNoFollow(target_project_dir)) {
+        res.error_code = ImportErrorCode::IO_ERROR;
+        res.message = "Target project directory does not exist";
+        EmitProgress(progress_cb, task_id, "ERROR", 0, 0, 0, 0, "");
+        return res;
+    }
+
+    std::string final_dot_git = JoinPath(target_project_dir, ".git");
+    if (fs::PathExists(final_dot_git)) {
+        res.error_code = ImportErrorCode::IO_ERROR;
+        res.message = "Target project directory already contains .git";
+        EmitProgress(progress_cb, task_id, "ERROR", 0, 0, 0, 0, "");
+        return res;
+    }
+
+    std::string src_dot_git = JoinPath(src_dir_path, ".git");
+    struct stat src_git_st {};
+    if (::lstat(src_dot_git.c_str(), &src_git_st) != 0) {
+        res.error_code = ImportErrorCode::IO_ERROR;
+        res.message = "Source .git does not exist or is unreadable";
+        EmitProgress(progress_cb, task_id, "ERROR", 0, 0, 0, 0, "");
+        return res;
+    }
+
+    const bool is_git_file = S_ISREG(src_git_st.st_mode);
+    const bool is_git_dir = S_ISDIR(src_git_st.st_mode);
+    if (!is_git_file && !is_git_dir) {
+        res.error_code = ImportErrorCode::IO_ERROR;
+        res.message = "Source .git must be a regular directory or regular file";
+        EmitProgress(progress_cb, task_id, "ERROR", 0, 0, 0, 0, "");
+        return res;
+    }
+
+    // Immediate quota guard with zero writes if existing project already hit max_total_bytes.
+    if (max_total_bytes > 0 && existing_bytes >= max_total_bytes) {
+        res.error_code = ImportErrorCode::SIZE_LIMIT_EXCEEDED;
+        res.message = "Project already reached maximum allowed sandbox size limit";
+        EmitProgress(progress_cb, task_id, "ERROR", 0, 0, 0, 0, "");
+        return res;
+    }
+    const uint64_t remaining_bytes = (max_total_bytes > 0) ? (max_total_bytes - existing_bytes) : 0ULL;
+
+    std::string staging_path =
+        JoinPath(target_project_dir, ".staging_git_" + fs::SanitizeTokenForFilename(task_id));
+
+    EmitProgress(progress_cb, task_id, "SCANNING", 0, 0, 0, 0, "");
+
+    if (IsCancelled(cancel_token)) {
+        res.error_code = ImportErrorCode::CANCELLED;
+        res.message = "Copy cancelled by user";
+        EmitProgress(progress_cb, task_id, "CANCELLED", 0, 0, 0, 0, "");
+        return res;
+    }
+
+    // Case 1: Regular .git pointer file (worktree / submodule)
+    if (is_git_file) {
+        uint64_t fsize = src_git_st.st_size > 0 ? static_cast<uint64_t>(src_git_st.st_size) : 0ULL;
+        if (remaining_bytes > 0 && fsize >= remaining_bytes) {
+            res.error_code = ImportErrorCode::SIZE_LIMIT_EXCEEDED;
+            res.message = "Source .git exceeds remaining sandbox size limit";
+            EmitProgress(progress_cb, task_id, "ERROR", 0, 1, 0, fsize, ".git");
+            return res;
+        }
+        if (!HasEnoughDiskSpace(target_project_dir, min_free_disk_bytes)) {
+            res.error_code = ImportErrorCode::DISK_SPACE_INSUFFICIENT;
+            res.message = "Insufficient free disk space in sandbox";
+            EmitProgress(progress_cb, task_id, "ERROR", 0, 1, 0, fsize, ".git");
+            return res;
+        }
+
+        fs::RemoveAllRecursive(staging_path);
+        auto fail_file = [&](ImportErrorCode code, const std::string& msg, uint64_t bdone) -> ImportResult {
+            fs::RemoveAllRecursive(staging_path);
+            res.ok = false;
+            res.error_code = code;
+            res.message = msg;
+            EmitProgress(progress_cb, task_id, code == ImportErrorCode::CANCELLED ? "CANCELLED" : "ERROR",
+                         0, 1, bdone, fsize, ".git");
+            return res;
+        };
+
+        int sfd = ::open(src_dot_git.c_str(), O_RDONLY | O_CLOEXEC);
+        if (sfd < 0) {
+            return fail_file(ImportErrorCode::IO_ERROR, "Cannot read source .git file", 0);
+        }
+        int dfd = ::open(staging_path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (dfd < 0) {
+            ::close(sfd);
+            return fail_file(ImportErrorCode::IO_ERROR, "Cannot create staging .git file", 0);
+        }
+
+        std::vector<uint8_t> buf(64 * 1024);
+        uint64_t bytes_done = 0;
+        while (true) {
+            if (IsCancelled(cancel_token)) {
+                ::close(sfd);
+                ::close(dfd);
+                return fail_file(ImportErrorCode::CANCELLED, "Copy cancelled mid-file", bytes_done);
+            }
+            ssize_t nr = ::read(sfd, buf.data(), buf.size());
+            if (nr < 0) {
+                if (errno == EINTR) continue;
+                ::close(sfd);
+                ::close(dfd);
+                return fail_file(ImportErrorCode::IO_ERROR, "Read error copying .git file", bytes_done);
+            }
+            if (nr == 0) break;
+
+            if (remaining_bytes > 0 && bytes_done + static_cast<uint64_t>(nr) >= remaining_bytes) {
+                ::close(sfd);
+                ::close(dfd);
+                return fail_file(ImportErrorCode::SIZE_LIMIT_EXCEEDED,
+                                 "Copy exceeded remaining sandbox byte limit", bytes_done);
+            }
+
+            size_t off = 0;
+            while (off < static_cast<size_t>(nr)) {
+                ssize_t nw = ::write(dfd, buf.data() + off, static_cast<size_t>(nr) - off);
+                if (nw <= 0) {
+                    if (nw < 0 && errno == EINTR) continue;
+                    int werr = errno;
+                    ::close(sfd);
+                    ::close(dfd);
+                    return fail_file(
+                        werr == ENOSPC ? ImportErrorCode::DISK_SPACE_INSUFFICIENT : ImportErrorCode::IO_ERROR,
+                        "Write error to staging .git file", bytes_done);
+                }
+                off += static_cast<size_t>(nw);
+            }
+            bytes_done += static_cast<uint64_t>(nr);
+        }
+
+        ::close(sfd);
+        if (::close(dfd) != 0) {
+            return fail_file(ImportErrorCode::IO_ERROR, "Close error on staging .git file", bytes_done);
+        }
+
+        EmitProgress(progress_cb, task_id, "COPYING", 1, 1, bytes_done, fsize, ".git");
+        if (IsCancelled(cancel_token)) {
+            return fail_file(ImportErrorCode::CANCELLED, "Copy cancelled before commit", bytes_done);
+        }
+        if (fs::PathExists(final_dot_git)) {
+            return fail_file(ImportErrorCode::IO_ERROR, "Target project directory already contains .git", bytes_done);
+        }
+        if (::rename(staging_path.c_str(), final_dot_git.c_str()) != 0) {
+            return fail_file(ImportErrorCode::IO_ERROR, "Failed atomic rename of staging .git file", bytes_done);
+        }
+
+        res.ok = true;
+        res.error_code = ImportErrorCode::OK;
+        res.message = ".git file copied into sandbox project atomically";
+        res.project_path = target_project_dir;
+        res.total_files = 1;
+        res.total_bytes = bytes_done;
+        EmitProgress(progress_cb, task_id, "DONE", 1, 1, bytes_done, bytes_done, "");
+        return res;
+    }
+
+    // Case 2: Standard .git directory — Phase 1 pre-scan with zero writes to target_project_dir.
+    ScanPlan plan;
+    Clock::time_point last_emit = Clock::now();
+    std::string scan_msg;
+    ImportErrorCode scan_err = ScanDirectoryRecursive(
+        src_dot_git, "", remaining_bytes, cancel_token, progress_cb, task_id, last_emit, plan, scan_msg, false);
+    if (scan_err != ImportErrorCode::OK) {
+        res.error_code = scan_err;
+        res.message = scan_msg;
+        EmitProgress(progress_cb, task_id, scan_err == ImportErrorCode::CANCELLED ? "CANCELLED" : "ERROR",
+                     0, plan.files.size(), 0, plan.total_bytes, "");
+        return res;
+    }
+
+    if (!HasEnoughDiskSpace(target_project_dir, min_free_disk_bytes)) {
+        res.error_code = ImportErrorCode::DISK_SPACE_INSUFFICIENT;
+        res.message = "Insufficient free disk space in sandbox";
+        EmitProgress(progress_cb, task_id, "ERROR", 0, plan.files.size(), 0, plan.total_bytes, "");
+        return res;
+    }
+
+    // Phase 2: Copy into <target_project_dir>/.staging_git_<sanitized_task_id>
+    fs::RemoveAllRecursive(staging_path);
+    if (!fs::MkdirRecursive(staging_path)) {
+        res.error_code = ImportErrorCode::IO_ERROR;
+        res.message = "Cannot create .git staging directory";
+        EmitProgress(progress_cb, task_id, "ERROR", 0, plan.files.size(), 0, plan.total_bytes, "");
+        return res;
+    }
+
+    auto fail_and_cleanup = [&](ImportErrorCode code, const std::string& msg,
+                                uint64_t fdone, uint64_t bdone, const std::string& cur) -> ImportResult {
+        fs::RemoveAllRecursive(staging_path);
+        res.ok = false;
+        res.error_code = code;
+        res.message = msg;
+        EmitProgress(progress_cb, task_id, code == ImportErrorCode::CANCELLED ? "CANCELLED" : "ERROR",
+                     fdone, plan.files.size(), bdone, plan.total_bytes, cur);
+        return res;
+    };
+
+    for (const auto& rel_d : plan.rel_dirs) {
+        if (IsCancelled(cancel_token)) {
+            return fail_and_cleanup(ImportErrorCode::CANCELLED, "Copy cancelled by user", 0, 0, ".git/" + rel_d);
+        }
+        if (!fs::MkdirRecursive(staging_path + "/" + rel_d)) {
+            return fail_and_cleanup(ImportErrorCode::IO_ERROR, "Failed creating .git staging subdirectory",
+                                    0, 0, ".git/" + rel_d);
+        }
+    }
+
+    std::vector<uint8_t> buf(64 * 1024);
+    uint64_t files_done = 0;
+    uint64_t bytes_done = 0;
+    uint32_t chunks_since_statvfs = 0;
+
+    for (const auto& f : plan.files) {
+        std::string cur_label = ".git/" + f.rel_path;
+        if (IsCancelled(cancel_token)) {
+            return fail_and_cleanup(ImportErrorCode::CANCELLED, "Copy cancelled by user",
+                                    files_done, bytes_done, cur_label);
+        }
+
+        std::string src_file = src_dot_git + "/" + f.rel_path;
+        std::string dst_file = staging_path + "/" + f.rel_path;
+
+        size_t slash = dst_file.find_last_of('/');
+        if (slash != std::string::npos && !fs::MkdirRecursive(dst_file.substr(0, slash))) {
+            return fail_and_cleanup(ImportErrorCode::IO_ERROR, "Failed creating parent directory in .git staging",
+                                    files_done, bytes_done, cur_label);
+        }
+
+        int sfd = ::open(src_file.c_str(), O_RDONLY | O_CLOEXEC);
+        if (sfd < 0) {
+            return fail_and_cleanup(ImportErrorCode::IO_ERROR, "Cannot read source file: " + cur_label,
+                                    files_done, bytes_done, cur_label);
+        }
+
+        int dfd = ::open(dst_file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (dfd < 0) {
+            ::close(sfd);
+            return fail_and_cleanup(ImportErrorCode::IO_ERROR, "Cannot create staging file: " + cur_label,
+                                    files_done, bytes_done, cur_label);
+        }
+
+        while (true) {
+            if (IsCancelled(cancel_token)) {
+                ::close(sfd);
+                ::close(dfd);
+                return fail_and_cleanup(ImportErrorCode::CANCELLED, "Copy cancelled mid-file",
+                                        files_done, bytes_done, cur_label);
+            }
+
+            if ((chunks_since_statvfs++ & 0x0F) == 0 && !HasEnoughDiskSpace(staging_path, min_free_disk_bytes)) {
+                ::close(sfd);
+                ::close(dfd);
+                return fail_and_cleanup(ImportErrorCode::DISK_SPACE_INSUFFICIENT, "Insufficient free disk space",
+                                        files_done, bytes_done, cur_label);
+            }
+
+            ssize_t nr = ::read(sfd, buf.data(), buf.size());
+            if (nr < 0) {
+                if (errno == EINTR) continue;
+                ::close(sfd);
+                ::close(dfd);
+                return fail_and_cleanup(ImportErrorCode::IO_ERROR, "Read error copying file: " + cur_label,
+                                        files_done, bytes_done, cur_label);
+            }
+            if (nr == 0) {
+                break;
+            }
+
+            if (remaining_bytes > 0 && bytes_done + static_cast<uint64_t>(nr) >= remaining_bytes) {
+                ::close(sfd);
+                ::close(dfd);
+                return fail_and_cleanup(ImportErrorCode::SIZE_LIMIT_EXCEEDED,
+                                        "Copy exceeded remaining sandbox byte limit",
+                                        files_done, bytes_done, cur_label);
+            }
+
+            size_t off = 0;
+            while (off < static_cast<size_t>(nr)) {
+                ssize_t nw = ::write(dfd, buf.data() + off, static_cast<size_t>(nr) - off);
+                if (nw <= 0) {
+                    if (nw < 0 && errno == EINTR) continue;
+                    int werr = errno;
+                    ::close(sfd);
+                    ::close(dfd);
+                    return fail_and_cleanup(
+                        werr == ENOSPC ? ImportErrorCode::DISK_SPACE_INSUFFICIENT : ImportErrorCode::IO_ERROR,
+                        "Write error to .git staging file", files_done, bytes_done, cur_label);
+                }
+                off += static_cast<size_t>(nw);
+            }
+            bytes_done += static_cast<uint64_t>(nr);
+        }
+
+        ::close(sfd);
+        if (::close(dfd) != 0) {
+            return fail_and_cleanup(ImportErrorCode::IO_ERROR, "Close error on .git staging file",
+                                    files_done, bytes_done, cur_label);
+        }
+        files_done++;
+
+        if (progress_cb) {
+            auto now = Clock::now();
+            if (now - last_emit >= std::chrono::milliseconds(40) || files_done == plan.files.size()) {
+                last_emit = now;
+                EmitProgress(progress_cb, task_id, "COPYING",
+                             files_done, plan.files.size(), bytes_done, plan.total_bytes, cur_label);
+            }
+        }
+    }
+
+    if (IsCancelled(cancel_token)) {
+        return fail_and_cleanup(ImportErrorCode::CANCELLED, "Copy cancelled before commit",
+                                files_done, bytes_done, "");
+    }
+    if (fs::PathExists(final_dot_git)) {
+        return fail_and_cleanup(ImportErrorCode::IO_ERROR, "Target project directory already contains .git",
+                                files_done, bytes_done, "");
+    }
+
+    if (::rename(staging_path.c_str(), final_dot_git.c_str()) != 0) {
+        return fail_and_cleanup(ImportErrorCode::IO_ERROR, "Failed atomic rename from .git staging to .git",
+                                files_done, bytes_done, "");
+    }
+
+    res.ok = true;
+    res.error_code = ImportErrorCode::OK;
+    res.message = ".git directory copied into sandbox project atomically";
+    res.project_path = target_project_dir;
     res.total_files = files_done;
     res.total_bytes = bytes_done;
     EmitProgress(progress_cb, task_id, "DONE", files_done, plan.files.size(), bytes_done, bytes_done, "");

@@ -3,8 +3,8 @@ import {
   DocumentMetaModel,
   InFileSearchState,
   ProjectDescriptor,
-  SelectionBubbleState,
   SingleFileBannerState,
+  SplitPaneLayoutState,
   TabViewState,
   ViewportContextMenuState,
   WorkspaceMode,
@@ -14,20 +14,25 @@ import {
   UI_KEY_ACTIVE_DOC_META,
   UI_KEY_ACTIVE_IS_DATA_FORMAT,
   UI_KEY_ACTIVE_PROJECT,
-  UI_KEY_ACTIVE_TAB,
-  UI_KEY_ACTIVE_TAB_PATH,
   UI_KEY_CONTEXT_MENU,
   UI_KEY_IN_FILE_SEARCH,
   UI_KEY_MODE,
-  UI_KEY_SELECTION_BUBBLE,
+  UI_KEY_PANE0_ACTIVE_DOC_META,
+  UI_KEY_PANE0_ACTIVE_IS_DATA_FORMAT,
+  UI_KEY_PANE0_ACTIVE_TAB,
+  UI_KEY_PANE0_ACTIVE_TAB_PATH,
+  UI_KEY_PANE1_ACTIVE_DOC_META,
+  UI_KEY_PANE1_ACTIVE_IS_DATA_FORMAT,
+  UI_KEY_PANE1_ACTIVE_TAB,
+  UI_KEY_PANE1_ACTIVE_TAB_PATH,
   UI_KEY_SINGLE_FILE_BANNER,
+  UI_KEY_SPLIT_LAYOUT,
   WORKSPACE_REVISION_KEY,
   WorkspaceStore
 } from '../state/WorkspaceStore';
 import {
   DURATION_LOCAL_MS,
   DURATION_LOCAL_OPACITY_MS,
-  createFloatingPillTransition,
   createPopoverMenuTransition,
   createSearchBarTransition,
   createTopBannerTransition
@@ -41,15 +46,30 @@ import { InFileSearchBar } from './InFileSearchBar';
  */
 @Component
 export struct CodeViewportContainer {
+  @Prop paneId: number = 0;
   @StorageLink(THEME_COLOR_MODE_KEY) @Watch('onThemeChanged') colorMode: number = 0;
   @StorageLink(WORKSPACE_REVISION_KEY) @Watch('onStoreChanged') storeRevision: number = 0;
   @StorageLink(UI_KEY_MODE) mode: WorkspaceMode = 'WELCOME_IDLE';
   @StorageLink(UI_KEY_ACTIVE_PROJECT) activeProject: ProjectDescriptor | null = null;
-  @StorageLink(UI_KEY_ACTIVE_TAB) activeTab: TabViewState | null = null;
-  @StorageLink(UI_KEY_ACTIVE_TAB_PATH) activeTabRelPath: string = '';
   @StorageLink(UI_KEY_SINGLE_FILE_BANNER) singleFileBanner: SingleFileBannerState | null = null;
   @StorageLink(UI_KEY_ACTIVE_DOC_META) activeDocMeta: DocumentMetaModel | null = null;
   @StorageLink(UI_KEY_ACTIVE_IS_DATA_FORMAT) activeIsDataFormat: boolean = false;
+  @StorageLink(UI_KEY_SPLIT_LAYOUT) splitLayout: SplitPaneLayoutState = {
+    supported: false,
+    enabled: false,
+    activePaneId: 0,
+    splitRatio: 0.5,
+    sidebarWidthVp: 260,
+    lastFocusedMdRelPath: ''
+  };
+  @StorageLink(UI_KEY_PANE0_ACTIVE_TAB) pane0ActiveTab: TabViewState | null = null;
+  @StorageLink(UI_KEY_PANE0_ACTIVE_TAB_PATH) pane0ActiveTabRelPath: string = '';
+  @StorageLink(UI_KEY_PANE0_ACTIVE_DOC_META) pane0ActiveDocMeta: DocumentMetaModel | null = null;
+  @StorageLink(UI_KEY_PANE0_ACTIVE_IS_DATA_FORMAT) pane0ActiveIsDataFormat: boolean = false;
+  @StorageLink(UI_KEY_PANE1_ACTIVE_TAB) pane1ActiveTab: TabViewState | null = null;
+  @StorageLink(UI_KEY_PANE1_ACTIVE_TAB_PATH) pane1ActiveTabRelPath: string = '';
+  @StorageLink(UI_KEY_PANE1_ACTIVE_DOC_META) pane1ActiveDocMeta: DocumentMetaModel | null = null;
+  @StorageLink(UI_KEY_PANE1_ACTIVE_IS_DATA_FORMAT) pane1ActiveIsDataFormat: boolean = false;
   @StorageLink(UI_KEY_IN_FILE_SEARCH) inFileSearch: InFileSearchState = {
     visible: false,
     query: '',
@@ -59,22 +79,19 @@ export struct CodeViewportContainer {
   };
   @StorageLink(UI_KEY_CONTEXT_MENU) contextMenu: ViewportContextMenuState = {
     visible: false,
+    paneId: 0,
     xVp: 0,
     yVp: 0,
     line: 0,
     col: 0,
     token: '',
-    selectedText: ''
-  };
-  @StorageLink(UI_KEY_SELECTION_BUBBLE) selectionBubble: SelectionBubbleState = {
-    visible: false,
-    xVp: 0,
-    yVp: 0,
-    selectedText: ''
+    selectedText: '',
+    hasDragSelection: false
   };
 
   @State canvasWidthVp: number = 640;
   @State canvasHeightVp: number = 480;
+  private surfaceToken: number = 0;
 
   private getStore(): WorkspaceStore {
     return WorkspaceStore.getInstance();
@@ -84,16 +101,45 @@ export struct CodeViewportContainer {
     return getThemePalette(this.colorMode);
   }
 
+  private isThisPaneFocused(): boolean {
+    return !this.splitLayout.enabled || this.splitLayout.activePaneId === this.paneId;
+  }
+
+  private getPaneTab(): TabViewState | null {
+    return this.paneId === 1 ? this.pane1ActiveTab : this.pane0ActiveTab;
+  }
+
+  private getPaneTabRelPath(): string {
+    return this.paneId === 1 ? this.pane1ActiveTabRelPath : this.pane0ActiveTabRelPath;
+  }
+
+  private getPaneDocMeta(): DocumentMetaModel | null {
+    if (this.mode === 'SINGLE_FILE_MODAL' && this.paneId === 0) {
+      return this.activeDocMeta;
+    }
+    return this.paneId === 1 ? this.pane1ActiveDocMeta : this.pane0ActiveDocMeta;
+  }
+
+  private getPaneIsDataFormat(): boolean {
+    if (this.mode === 'SINGLE_FILE_MODAL' && this.paneId === 0) {
+      return this.activeIsDataFormat;
+    }
+    return this.paneId === 1 ? this.pane1ActiveIsDataFormat : this.pane0ActiveIsDataFormat;
+  }
+
   aboutToAppear(): void {
-    this.getStore().syncViewportToNative();
+    if (this.surfaceToken === 0) {
+      this.surfaceToken = this.getStore().allocateSurfaceToken();
+    }
+    this.getStore().syncViewportToNative(this.paneId);
   }
 
   onStoreChanged(): void {
-    this.getStore().syncViewportToNative();
+    this.getStore().syncViewportToNative(this.paneId);
   }
 
   onThemeChanged(): void {
-    this.getStore().syncViewportToNative();
+    this.getStore().syncViewportToNative(this.paneId);
   }
 
   private isAxisCtrlPressed(event: AxisEvent): boolean {
@@ -152,40 +198,88 @@ export struct CodeViewportContainer {
     return Math.max(8, Math.min(maxY, rawYVp));
   }
 
-  private clampBubbleX(rawXVp: number): number {
-    const bubbleWidthVp: number = 76;
-    const maxX: number = Math.max(8, this.canvasWidthVp - bubbleWidthVp - 8);
-    return Math.max(8, Math.min(maxX, rawXVp - 32));
-  }
-
-  private clampBubbleY(rawYVp: number): number {
-    const bubbleHeightVp: number = 34;
-    const maxY: number = Math.max(8, this.canvasHeightVp - bubbleHeightVp - 8);
-    const preferredY: number = rawYVp - 44;
-    return Math.max(8, Math.min(maxY, preferredY));
-  }
-
   private isSpecialOrErrorDoc(): boolean {
-    return this.activeDocMeta !== null && (
-      !this.activeDocMeta.ok ||
-      this.activeDocMeta.tier === 'BINARY_REJECTED' ||
-      this.activeDocMeta.tier === 'TIER3_OVERSIZE' ||
-      this.activeDocMeta.tier === 'NOT_FOUND'
+    const meta: DocumentMetaModel | null = this.getPaneDocMeta();
+    return meta !== null && (
+      !meta.ok ||
+      meta.tier === 'BINARY_REJECTED' ||
+      meta.tier === 'TIER3_OVERSIZE' ||
+      meta.tier === 'NOT_FOUND'
     );
   }
 
   private getDisplayFileName(): string {
-    if (this.mode === 'SINGLE_FILE_MODAL' && this.singleFileBanner !== null) {
+    if (this.mode === 'SINGLE_FILE_MODAL' && this.paneId === 0 && this.singleFileBanner !== null) {
       return this.singleFileBanner.fileName;
     }
-    return this.activeTab !== null ? this.activeTab.fileName : '';
+    const tab: TabViewState | null = this.getPaneTab();
+    return tab !== null ? tab.fileName : '';
+  }
+
+  private hasExternalDeleted(): boolean {
+    const tab: TabViewState | null = this.getPaneTab();
+    return tab !== null && tab.externalDeletedPending;
+  }
+
+  private hasExternalModified(): boolean {
+    const tab: TabViewState | null = this.getPaneTab();
+    return tab !== null && tab.externalModifiedPending;
+  }
+
+  private hasEncodingWarning(): boolean {
+    const meta: DocumentMetaModel | null = this.getPaneDocMeta();
+    return meta !== null && meta.hasEncodingWarning;
+  }
+
+  private isLargeLiteTier(): boolean {
+    const meta: DocumentMetaModel | null = this.getPaneDocMeta();
+    return meta !== null && meta.tier === 'TIER2_LARGE_LITE';
+  }
+
+  private isBinaryRejectedTier(): boolean {
+    const meta: DocumentMetaModel | null = this.getPaneDocMeta();
+    return meta !== null && meta.tier === 'BINARY_REJECTED';
+  }
+
+  private isOversizeTier(): boolean {
+    const meta: DocumentMetaModel | null = this.getPaneDocMeta();
+    return meta !== null && meta.tier === 'TIER3_OVERSIZE';
+  }
+
+  private getSpecialFileSizeBytes(): number {
+    const meta: DocumentMetaModel | null = this.getPaneDocMeta();
+    return meta !== null ? meta.fileSizeBytes : 0;
+  }
+
+  private getSpecialFileErrorText(): string {
+    const meta: DocumentMetaModel | null = this.getPaneDocMeta();
+    if (meta !== null && meta.tier === 'BINARY_REJECTED') {
+      return '二进制文件，不支持作为文本代码显示';
+    }
+    if (meta !== null && meta.tier === 'TIER3_OVERSIZE') {
+      return '文件大小超出单文件阅读上限（50 MB），为保护设备内存稳定性已跳过加载';
+    }
+    if (meta !== null && meta.errorMessage.length > 0) {
+      return meta.errorMessage;
+    }
+    return '无法读取目标文件内容';
+  }
+
+  private getContextMenuHeaderText(): string {
+    if (this.contextMenu.hasDragSelection && this.contextMenu.selectedText.length > 0) {
+      return `已选 ${this.contextMenu.selectedText.length} 字符  (第 ${this.contextMenu.line} 行)`;
+    }
+    const target: string = this.contextMenu.token.length > 0
+      ? this.contextMenu.token
+      : this.getDisplayFileName();
+    return `${target}  (第 ${this.contextMenu.line} 行, 第 ${this.contextMenu.col + 1} 列)`;
   }
 
   @Builder
   private buildTopBanners() {
     Column() {
       // External deleted banner (PC/Pad in-place project)
-      if (this.activeTab !== null && this.activeTab.externalDeletedPending) {
+      if (this.hasExternalDeleted()) {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.warning'))
             .fontSize(15)
@@ -200,7 +294,7 @@ export struct CodeViewportContainer {
         .backgroundColor(this.getPalette().bannerDangerBg)
         .border({ width: { bottom: 1 }, color: this.getPalette().bannerDangerBorder })
         .transition(createTopBannerTransition())
-      } else if (this.activeTab !== null && this.activeTab.externalModifiedPending) {
+      } else if (this.hasExternalModified()) {
         // External modified banner (PC/Pad in-place project)
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.warning'))
@@ -217,7 +311,7 @@ export struct CodeViewportContainer {
             .backgroundColor(this.getPalette().accentPrimary)
             .fontColor('#FFFFFF')
             .onClick(() => {
-              this.getStore().reloadActiveTabAfterExternalChange();
+              this.getStore().reloadActiveTabAfterExternalChange(this.paneId);
             })
 
           Button('暂不处理')
@@ -227,7 +321,7 @@ export struct CodeViewportContainer {
             .fontColor(this.getPalette().textPrimary)
             .border({ width: 1, color: this.getPalette().borderSubtle, radius: 6 })
             .onClick(() => {
-              this.getStore().dismissExternalModifiedBanner();
+              this.getStore().dismissExternalModifiedBanner(this.paneId);
             })
         }
         .width('100%')
@@ -238,7 +332,7 @@ export struct CodeViewportContainer {
       }
 
       // Encoding U+FFFD warning banner
-      if (this.activeDocMeta !== null && this.activeDocMeta.hasEncodingWarning) {
+      if (this.hasEncodingWarning()) {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.warning'))
             .fontSize(14)
@@ -258,7 +352,7 @@ export struct CodeViewportContainer {
       }
 
       // Tier 2 large file lite mode banner (5~50 MB or > 10,000-char line)
-      if (this.activeDocMeta !== null && this.activeDocMeta.tier === 'TIER2_LARGE_LITE') {
+      if (this.isLargeLiteTier()) {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.doc_text'))
             .fontSize(14)
@@ -284,13 +378,13 @@ export struct CodeViewportContainer {
   private buildSpecialFilePage() {
     Column({ space: 12 }) {
       SymbolGlyph(
-        this.activeDocMeta !== null && this.activeDocMeta.tier === 'BINARY_REJECTED'
+        this.isBinaryRejectedTier()
           ? $r('sys.symbol.doc_zipper')
           : $r('sys.symbol.warning')
       )
         .fontSize(40)
         .fontColor([
-          this.activeDocMeta !== null && this.activeDocMeta.tier === 'TIER3_OVERSIZE'
+          this.isOversizeTier()
             ? this.getPalette().bannerWarnText
             : this.getPalette().textSecondary
         ])
@@ -300,21 +394,11 @@ export struct CodeViewportContainer {
         .fontWeight(FontWeight.Bold)
         .fontColor(this.getPalette().textPrimary)
 
-      Text(
-        `文件体积：${formatByteSize(this.activeDocMeta !== null ? this.activeDocMeta.fileSizeBytes : 0)}`
-      )
+      Text(`文件体积：${formatByteSize(this.getSpecialFileSizeBytes())}`)
         .fontSize(12)
         .fontColor(this.getPalette().textMuted)
 
-      Text(
-        this.activeDocMeta !== null && this.activeDocMeta.tier === 'BINARY_REJECTED'
-          ? '二进制文件，不支持作为文本代码显示'
-          : this.activeDocMeta !== null && this.activeDocMeta.tier === 'TIER3_OVERSIZE'
-            ? '文件大小超出单文件阅读上限（50 MB），为保护设备内存稳定性已跳过加载'
-            : (this.activeDocMeta !== null && this.activeDocMeta.errorMessage.length > 0
-              ? this.activeDocMeta.errorMessage
-              : '无法读取目标文件内容')
-      )
+      Text(this.getSpecialFileErrorText())
         .fontSize(13)
         .fontColor(this.getPalette().textSecondary)
         .textAlign(TextAlign.Center)
@@ -327,6 +411,11 @@ export struct CodeViewportContainer {
     .alignItems(HorizontalAlign.Center)
     .padding(24)
     .backgroundColor(this.getPalette().bgCanvas)
+    .onClick(() => {
+      if (this.splitLayout.enabled) {
+        this.getStore().setActivePane(this.paneId);
+      }
+    })
   }
 
   @Builder
@@ -354,6 +443,52 @@ export struct CodeViewportContainer {
     .alignItems(HorizontalAlign.Center)
     .padding(24)
     .backgroundColor(this.getPalette().bgCanvas)
+    .onClick(() => {
+      if (this.splitLayout.enabled) {
+        this.getStore().setActivePane(0);
+      }
+    })
+  }
+
+  @Builder
+  private buildEmptySecondaryPanePrompt() {
+    Column({ space: 12 }) {
+      SymbolGlyph($r('sys.symbol.rectangle_grid_2x1'))
+        .fontSize(36)
+        .fontColor([
+          this.isThisPaneFocused()
+            ? this.getPalette().accentText
+            : this.getPalette().textMuted
+        ])
+      Text('分栏 2 就绪')
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.getPalette().textPrimary)
+      Text('点击左侧文件树任意源码即可在此分栏对照阅读')
+        .fontSize(12)
+        .fontColor(this.getPalette().textSecondary)
+        .textAlign(TextAlign.Center)
+      Button('关闭分栏')
+        .type(ButtonType.Normal)
+        .height(32)
+        .fontSize(12)
+        .padding({ left: 14, right: 14 })
+        .backgroundColor(this.getPalette().bgCard)
+        .fontColor(this.getPalette().textPrimary)
+        .border({ width: 1, color: this.getPalette().borderSubtle, radius: 6 })
+        .onClick(() => {
+          this.getStore().toggleSplitPane();
+        })
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .padding(24)
+    .backgroundColor(this.getPalette().bgCanvas)
+    .onClick(() => {
+      this.getStore().setActivePane(1);
+    })
   }
 
   @Builder
@@ -366,7 +501,7 @@ export struct CodeViewportContainer {
       Text(label)
         .fontSize(13)
         .fontColor(
-          !(disableForDataFormat && this.activeIsDataFormat)
+          !(disableForDataFormat && this.getPaneIsDataFormat())
             ? this.getPalette().textPrimary
             : this.getPalette().textMuted
         )
@@ -379,10 +514,10 @@ export struct CodeViewportContainer {
     .backgroundColor(Color.Transparent)
     .borderRadius(6)
     .padding({ left: 10, right: 10 })
-    .enabled(!(disableForDataFormat && this.activeIsDataFormat))
-    .opacity(!(disableForDataFormat && this.activeIsDataFormat) ? 1.0 : 0.55)
+    .enabled(!(disableForDataFormat && this.getPaneIsDataFormat()))
+    .opacity(!(disableForDataFormat && this.getPaneIsDataFormat()) ? 1.0 : 0.55)
     .onClick(() => {
-      if (!(disableForDataFormat && this.activeIsDataFormat)) {
+      if (!(disableForDataFormat && this.getPaneIsDataFormat())) {
         onAction();
       }
     })
@@ -400,11 +535,9 @@ export struct CodeViewportContainer {
         })
 
       Column({ space: 2 }) {
-        // Micro-header: target token/file + (line, col)
+        // Micro-header: dragged selection char count or target token/file + (line, col)
         Row() {
-          Text(
-            `${this.contextMenu.token.length > 0 ? this.contextMenu.token : this.getDisplayFileName()}  (第 ${this.contextMenu.line} 行, 第 ${this.contextMenu.col + 1} 列)`
-          )
+          Text(this.getContextMenuHeaderText())
             .fontSize(11)
             .fontColor(this.getPalette().textSecondary)
             .maxLines(1)
@@ -437,7 +570,7 @@ export struct CodeViewportContainer {
           }
         );
 
-        if (this.activeIsDataFormat) {
+        if (this.getPaneIsDataFormat()) {
           Text('数据格式不适用符号定义与引用导航')
             .fontSize(10)
             .fontColor(this.getPalette().textMuted)
@@ -451,9 +584,13 @@ export struct CodeViewportContainer {
           .backgroundColor(this.getPalette().borderSubtle)
           .margin({ top: 2, bottom: 2 })
 
-        this.buildContextMenuItem('复制', false, () => {
-          this.getStore().copyFromContextMenu();
-        });
+        this.buildContextMenuItem(
+          this.contextMenu.hasDragSelection ? '复制选中文本' : '复制',
+          false,
+          () => {
+            this.getStore().copyFromContextMenu();
+          }
+        );
       }
       .width(224)
       .padding(4)
@@ -462,7 +599,7 @@ export struct CodeViewportContainer {
       .shadow({ radius: 14, color: '#33000000', offsetY: 4 })
       .position({
         x: this.clampMenuX(this.contextMenu.xVp),
-        y: this.clampMenuY(this.contextMenu.yVp, this.activeIsDataFormat)
+        y: this.clampMenuY(this.contextMenu.yVp, this.getPaneIsDataFormat())
       })
       .transition(createPopoverMenuTransition())
     }
@@ -480,24 +617,32 @@ export struct CodeViewportContainer {
         // Non-input focusable wrapper around XComponent (0 IME popups)
         Stack() {
           XComponent({
-            id: 'cr_code_surface',
+            id: this.paneId === 1 ? 'cr_code_surface_1' : 'cr_code_surface',
             type: XComponentType.SURFACE,
             libraryname: 'codereader'
           })
             .width('100%')
             .height('100%')
             .onLoad(() => {
-              this.getStore().onViewportSurfaceReady();
+              if (this.surfaceToken === 0) {
+                this.surfaceToken = this.getStore().allocateSurfaceToken();
+              }
+              this.getStore().onViewportSurfaceReady(this.paneId, this.surfaceToken);
             })
             .onDestroy(() => {
-              this.getStore().onViewportSurfaceDestroyed();
+              this.getStore().onViewportSurfaceDestroyed(this.paneId, this.surfaceToken);
             })
         }
         .width('100%')
         .height('100%')
         .focusable(true)
-        .defaultFocus(true)
+        .defaultFocus(this.paneId === 0)
         .focusOnTouch(true)
+        .onFocus(() => {
+          if (this.splitLayout.enabled && this.splitLayout.activePaneId !== this.paneId) {
+            this.getStore().setActivePane(this.paneId);
+          }
+        })
         .onAxisEvent((event: AxisEvent) => {
           const dyVp: number = event.getVerticalAxisValue();
           const dxVp: number = event.getHorizontalAxisValue();
@@ -511,12 +656,15 @@ export struct CodeViewportContainer {
               this.getStore().adjustFontSize(-1);
             }
           } else {
-            this.getStore().scrollViewportFromWheel(dxVp, dyVp);
+            this.getStore().scrollViewportFromWheel(dxVp, dyVp, this.paneId);
           }
         })
         .onKeyEvent((event: KeyEvent): boolean => {
           if (event.type !== KeyType.Down) {
             return true;
+          }
+          if (this.splitLayout.enabled && this.splitLayout.activePaneId !== this.paneId) {
+            this.getStore().setActivePane(this.paneId);
           }
           const ctrlHeld: boolean = this.isKeyCtrlPressed(event);
           const shiftHeld: boolean = this.isKeyShiftPressed(event);
@@ -542,7 +690,7 @@ export struct CodeViewportContainer {
             return true;
           }
           if (ctrlHeld && event.keyCode === KeyCode.KEYCODE_C) {
-            this.getStore().copyActiveViewportSelection();
+            this.getStore().copyActiveViewportSelection(this.paneId);
             return true;
           }
           if (event.keyCode === KeyCode.KEYCODE_ESCAPE) {
@@ -550,19 +698,19 @@ export struct CodeViewportContainer {
             return true;
           }
           if (event.keyCode === KeyCode.KEYCODE_PAGE_UP) {
-            this.getStore().scrollViewportByPage(-1, this.canvasHeightVp);
+            this.getStore().scrollViewportByPage(-1, this.canvasHeightVp, this.paneId);
             return true;
           }
           if (event.keyCode === KeyCode.KEYCODE_PAGE_DOWN) {
-            this.getStore().scrollViewportByPage(1, this.canvasHeightVp);
+            this.getStore().scrollViewportByPage(1, this.canvasHeightVp, this.paneId);
             return true;
           }
           if (event.keyCode === KeyCode.KEYCODE_DPAD_UP) {
-            this.getStore().scrollViewportByLines(-3);
+            this.getStore().scrollViewportByLines(-3, this.paneId);
             return true;
           }
           if (event.keyCode === KeyCode.KEYCODE_DPAD_DOWN) {
-            this.getStore().scrollViewportByLines(3);
+            this.getStore().scrollViewportByLines(3, this.paneId);
             return true;
           }
           // Read-only: silently consume typing/editing keys (0 edits, 0 IME)
@@ -570,7 +718,7 @@ export struct CodeViewportContainer {
         })
 
         // Keep XComponent mounted during brief loading state when switching tabs
-        if (this.activeDocMeta === null) {
+        if (this.getPaneDocMeta() === null) {
           Column() {
             Text('正在只读加载文件...')
               .fontSize(13)
@@ -589,37 +737,15 @@ export struct CodeViewportContainer {
           )
         }
 
-        // Independent Search Entrance #1 (Top-Right Floating In-File Substring Bar)
-        if (this.inFileSearch.visible) {
+        // Independent Search Entrance #1 (Top-Right Floating In-File Substring Bar — focused pane only)
+        if (this.inFileSearch.visible && this.isThisPaneFocused()) {
           InFileSearchBar({ isCompact: this.canvasWidthVp < 600 })
             .margin({ top: 8, right: 12 })
             .transition(createSearchBarTransition())
         }
 
-        // Floating drag-selection Copy pill
-        if (this.selectionBubble.visible && !this.contextMenu.visible) {
-          Button('复制')
-            .type(ButtonType.Normal)
-            .height(30)
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .padding({ left: 12, right: 12 })
-            .backgroundColor(this.getPalette().accentPrimary)
-            .fontColor('#FFFFFF')
-            .borderRadius(15)
-            .shadow({ radius: 10, color: '#33000000', offsetY: 2 })
-            .position({
-              x: this.clampBubbleX(this.selectionBubble.xVp),
-              y: this.clampBubbleY(this.selectionBubble.yVp)
-            })
-            .transition(createFloatingPillTransition())
-            .onClick(() => {
-              this.getStore().copyActiveViewportSelection();
-            })
-        }
-
-        // Strictly 4-item floating Context Menu
-        if (this.contextMenu.visible) {
+        // Unified floating Context Menu (handles both single-token & dragged-range selection)
+        if (this.contextMenu.visible && this.contextMenu.paneId === this.paneId) {
           this.buildStrictFourItemContextMenu();
         }
       }
@@ -642,8 +768,14 @@ export struct CodeViewportContainer {
 
   build() {
     Column() {
-      if (this.mode !== 'SINGLE_FILE_MODAL' && this.activeTabRelPath.length === 0) {
-        this.buildEmptyProjectPrompt();
+      if (this.mode !== 'SINGLE_FILE_MODAL' && this.getPaneTabRelPath().length === 0) {
+        if (this.paneId === 1) {
+          this.buildEmptySecondaryPanePrompt();
+        } else {
+          this.buildEmptyProjectPrompt();
+        }
+      } else if (this.paneId === 1 && this.getPaneTab() === null) {
+        this.buildEmptySecondaryPanePrompt();
       } else if (this.isSpecialOrErrorDoc()) {
         Column() {
           this.buildTopBanners();

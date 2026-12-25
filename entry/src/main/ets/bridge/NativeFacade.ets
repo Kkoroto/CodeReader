@@ -3,8 +3,27 @@ import * as nativeCore from 'libcodereader.so';
 import {
   DocumentMetaModel,
   DocumentStructureModel,
+  DotGitSizeStatsModel,
   FoldMutationResult,
   FoldRangeItem,
+  GitBlameFileModel,
+  GitBlameRangeModel,
+  GitBlobSnapshotModel,
+  GitBranchItemModel,
+  GitChangedFileItemModel,
+  GitCommitDetailModel,
+  GitCommitListResultModel,
+  GitCommitSummaryModel,
+  GitDiffHunkModel,
+  GitDiffInlineSpanModel,
+  GitDiffLineModel,
+  GitFileDiffModel,
+  GitGutterMarkerModel,
+  GitRefCompareSummaryModel,
+  GitRepoOverviewModel,
+  GitTagItemModel,
+  GitWorkingStatusEntryModel,
+  GitWorkingTreeStatusModel,
   InFileSearchResult,
   IndexFileStatItem,
   NavHistoryEntryModel,
@@ -101,6 +120,11 @@ interface RawSessionJson {
   fontSizeFp?: number;
   tabs?: Array<PersistedTabEntry>;
   navHistoryJson?: string;
+  splitPaneEnabled?: boolean;
+  splitRatio?: number;
+  sidebarWidthVp?: number;
+  secondaryActiveTabRelPath?: string;
+  secondaryTabs?: Array<PersistedTabEntry>;
 }
 
 interface RawPreviewJson {
@@ -141,6 +165,7 @@ interface RawViewportStateJson {
 
 interface RawViewportCanvasEventJson {
   type?: string;
+  paneId?: number;
   docKey?: string;
   topPhysicalLine?: number;
   topLineSubPx?: number;
@@ -296,6 +321,182 @@ interface RawSemanticNavResponseJson {
   locations?: Array<RawSemanticLocationJson>;
 }
 
+interface RawDotGitSizeStatsJson {
+  hasDotGit?: boolean;
+  isGitFile?: boolean;
+  dotGitBytes?: number;
+  dotGitFiles?: number;
+  exceededScanCap?: boolean;
+}
+
+interface RawGitBranchJson {
+  name?: string;
+  fullRef?: string;
+  oid?: string;
+  shortOid?: string;
+  isHead?: boolean;
+}
+
+interface RawGitTagJson {
+  name?: string;
+  fullRef?: string;
+  oid?: string;
+  shortOid?: string;
+}
+
+interface RawGitRepoOverviewJson {
+  ok?: boolean;
+  available?: boolean;
+  isGitRepo?: boolean;
+  headRef?: string;
+  headBranch?: string;
+  headOid?: string;
+  headShortOid?: string;
+  isDetached?: boolean;
+  isUnborn?: boolean;
+  isBare?: boolean;
+  branches?: Array<RawGitBranchJson>;
+  tags?: Array<RawGitTagJson>;
+  errorMessage?: string;
+}
+
+interface RawGitCommitJson {
+  oid?: string;
+  shortOid?: string;
+  authorName?: string;
+  authorEmail?: string;
+  authorTimeSec?: number;
+  committerName?: string;
+  committerTimeSec?: number;
+  summary?: string;
+  message?: string;
+  parentOids?: Array<string>;
+}
+
+interface RawGitCommitListJson {
+  ok?: boolean;
+  hasMore?: boolean;
+  commits?: Array<RawGitCommitJson>;
+  errorMessage?: string;
+}
+
+interface RawGitChangedFileJson {
+  path?: string;
+  oldPath?: string;
+  status?: string;
+  additions?: number;
+  deletions?: number;
+  isBinary?: boolean;
+}
+
+interface RawGitCommitDetailJson {
+  ok?: boolean;
+  commit?: RawGitCommitJson;
+  files?: Array<RawGitChangedFileJson>;
+  totalAdditions?: number;
+  totalDeletions?: number;
+  errorMessage?: string;
+}
+
+interface RawGitDiffInlineSpanJson {
+  startCol?: number;
+  endCol?: number;
+}
+
+interface RawGitDiffLineJson {
+  kind?: string;
+  oldLine?: number;
+  newLine?: number;
+  text?: string;
+  inlineSpans?: Array<RawGitDiffInlineSpanJson>;
+}
+
+interface RawGitDiffHunkJson {
+  header?: string;
+  oldStart?: number;
+  oldCount?: number;
+  newStart?: number;
+  newCount?: number;
+  lines?: Array<RawGitDiffLineJson>;
+}
+
+interface RawGitGutterMarkerJson {
+  kind?: string;
+  startLine?: number;
+  endLine?: number;
+}
+
+interface RawGitFileDiffJson {
+  ok?: boolean;
+  path?: string;
+  oldPath?: string;
+  status?: string;
+  oldOid?: string;
+  newOid?: string;
+  isBinary?: boolean;
+  truncated?: boolean;
+  additions?: number;
+  deletions?: number;
+  gutterMarkers?: Array<RawGitGutterMarkerJson>;
+  hunks?: Array<RawGitDiffHunkJson>;
+  errorMessage?: string;
+}
+
+interface RawGitRefCompareSummaryJson {
+  ok?: boolean;
+  files?: Array<RawGitChangedFileJson>;
+  totalAdditions?: number;
+  totalDeletions?: number;
+  errorMessage?: string;
+}
+
+interface RawGitWorkingStatusEntryJson {
+  path?: string;
+  status?: string;
+  staged?: boolean;
+  unstaged?: boolean;
+}
+
+interface RawGitWorkingTreeStatusJson {
+  ok?: boolean;
+  headOid?: string;
+  truncated?: boolean;
+  entries?: Array<RawGitWorkingStatusEntryJson>;
+  errorMessage?: string;
+}
+
+interface RawGitBlobSnapshotJson {
+  ok?: boolean;
+  exists?: boolean;
+  isBinary?: boolean;
+  oversize?: boolean;
+  sizeBytes?: number;
+  oid?: string;
+  contentUtf8?: string;
+  errorMessage?: string;
+}
+
+interface RawGitBlameRangeJson {
+  startLine?: number;
+  lineCount?: number;
+  origStartLine?: number;
+  oid?: string;
+  shortOid?: string;
+  authorName?: string;
+  authorEmail?: string;
+  authorTimeSec?: number;
+  summary?: string;
+}
+
+interface RawGitBlameFileJson {
+  ok?: boolean;
+  path?: string;
+  revOid?: string;
+  totalLines?: number;
+  ranges?: Array<RawGitBlameRangeJson>;
+  errorMessage?: string;
+}
+
 export class NativeFacade {
   public static initSandboxAndCleanOrphans(
     filesDir: string,
@@ -430,7 +631,8 @@ export class NativeFacade {
     srcDirPath: string,
     filesDir: string,
     targetProjectName: string,
-    maxBytes: number
+    maxBytes: number,
+    skipDotGit: boolean = false
   ): Promise<ImportTaskResult> {
     try {
       const raw: string = await nativeCore.startDirectoryCopyToSandbox(
@@ -438,7 +640,8 @@ export class NativeFacade {
         srcDirPath,
         filesDir,
         targetProjectName,
-        maxBytes
+        maxBytes,
+        skipDotGit
       );
       const parsed: ImportTaskResult = json.parse(raw) as ImportTaskResult;
       if (parsed !== null) {
@@ -660,7 +863,12 @@ export class NativeFacade {
             activeTabRelPath: parsed.activeTabRelPath ?? '',
             fontSizeFp: parsed.fontSizeFp ?? 14,
             tabs: parsed.tabs ?? [],
-            navHistoryJson: parsed.navHistoryJson ?? ''
+            navHistoryJson: parsed.navHistoryJson ?? '',
+            splitPaneEnabled: parsed.splitPaneEnabled === true,
+            splitRatio: parsed.splitRatio,
+            sidebarWidthVp: parsed.sidebarWidthVp,
+            secondaryActiveTabRelPath: parsed.secondaryActiveTabRelPath ?? '',
+            secondaryTabs: parsed.secondaryTabs ?? []
           };
         }
       }
@@ -834,6 +1042,7 @@ export class NativeFacade {
         if (parsed !== null) {
           cb({
             type: parsed.type ?? '',
+            paneId: parsed.paneId ?? 0,
             docKey: parsed.docKey ?? '',
             topPhysicalLine: parsed.topPhysicalLine ?? 1,
             topLineSubPx: parsed.topLineSubPx ?? 0,
@@ -866,7 +1075,8 @@ export class NativeFacade {
     softWrap: boolean,
     fontSizeFp: number,
     isDarkTheme: boolean,
-    densityPxPerVp: number
+    densityPxPerVp: number,
+    paneId: number = 0
   ): ViewportStateSnapshot {
     try {
       const raw: string = nativeCore.bindViewportDocument(
@@ -878,7 +1088,8 @@ export class NativeFacade {
         softWrap,
         fontSizeFp,
         isDarkTheme,
-        densityPxPerVp
+        densityPxPerVp,
+        paneId
       );
       return NativeFacade.parseViewportSnapshot(raw);
     } catch (_e) {
@@ -890,14 +1101,16 @@ export class NativeFacade {
     softWrap: boolean,
     fontSizeFp: number,
     isDarkTheme: boolean,
-    densityPxPerVp: number
+    densityPxPerVp: number,
+    paneId: number = 0
   ): ViewportStateSnapshot {
     try {
       const raw: string = nativeCore.setViewportConfig(
         softWrap,
         fontSizeFp,
         isDarkTheme,
-        densityPxPerVp
+        densityPxPerVp,
+        paneId
       );
       return NativeFacade.parseViewportSnapshot(raw);
     } catch (_e) {
@@ -907,36 +1120,37 @@ export class NativeFacade {
 
   public static scrollViewportByDelta(
     deltaXPx: number,
-    deltaYPx: number
+    deltaYPx: number,
+    paneId: number = 0
   ): ViewportStateSnapshot {
     try {
-      const raw: string = nativeCore.scrollViewportByDelta(deltaXPx, deltaYPx);
+      const raw: string = nativeCore.scrollViewportByDelta(deltaXPx, deltaYPx, paneId);
       return NativeFacade.parseViewportSnapshot(raw);
     } catch (_e) {
       return NativeFacade.parseViewportSnapshot('');
     }
   }
 
-  public static viewportGotoLine(line1Based: number): ViewportStateSnapshot {
+  public static viewportGotoLine(line1Based: number, paneId: number = 0): ViewportStateSnapshot {
     try {
-      const raw: string = nativeCore.viewportGotoLine(line1Based);
+      const raw: string = nativeCore.viewportGotoLine(line1Based, paneId);
       return NativeFacade.parseViewportSnapshot(raw);
     } catch (_e) {
       return NativeFacade.parseViewportSnapshot('');
     }
   }
 
-  public static getViewportSelectionText(): string {
+  public static getViewportSelectionText(paneId: number = 0): string {
     try {
-      return nativeCore.getViewportSelectionText();
+      return nativeCore.getViewportSelectionText(paneId);
     } catch (_e) {
       return '';
     }
   }
 
-  public static clearViewportSelection(): void {
+  public static clearViewportSelection(paneId: number = 0): void {
     try {
-      nativeCore.clearViewportSelection();
+      nativeCore.clearViewportSelection(paneId);
     } catch (_e) {
       // Ignore native selection clear error
     }
@@ -945,13 +1159,15 @@ export class NativeFacade {
   public static async searchInActiveDocument(
     docKey: string,
     query: string,
-    caseSensitive: boolean
+    caseSensitive: boolean,
+    paneId: number = -1
   ): Promise<InFileSearchResult> {
     try {
       const raw: string = await nativeCore.searchInActiveDocument(
         docKey,
         query,
-        caseSensitive
+        caseSensitive,
+        paneId
       );
       return NativeFacade.parseInFileSearchResult(raw, query, caseSensitive);
     } catch (_e) {
@@ -961,10 +1177,11 @@ export class NativeFacade {
 
   public static stepInFileSearchMatch(
     docKey: string,
-    forward: boolean
+    forward: boolean,
+    paneId: number = -1
   ): InFileSearchResult {
     try {
-      const raw: string = nativeCore.stepInFileSearchMatch(docKey, forward);
+      const raw: string = nativeCore.stepInFileSearchMatch(docKey, forward, paneId);
       return NativeFacade.parseInFileSearchResult(raw, '', true);
     } catch (_e) {
       return NativeFacade.parseInFileSearchResult('', '', true);
@@ -1132,10 +1349,11 @@ export class NativeFacade {
 
   public static toggleViewportFoldAtLine(
     docKey: string,
-    startLine1Based: number
+    startLine1Based: number,
+    paneId: number = 0
   ): FoldMutationResult {
     try {
-      const raw: string = nativeCore.toggleViewportFoldAtLine(docKey, startLine1Based);
+      const raw: string = nativeCore.toggleViewportFoldAtLine(docKey, startLine1Based, paneId);
       return NativeFacade.parseFoldMutationResult(raw);
     } catch (_e) {
       return { ok: false, collapsedRanges: [] };
@@ -1144,11 +1362,12 @@ export class NativeFacade {
 
   public static setViewportCollapsedRanges(
     docKey: string,
-    ranges: Array<FoldRangeItem>
+    ranges: Array<FoldRangeItem>,
+    paneId: number = 0
   ): FoldMutationResult {
     try {
       const rangesJson: string = json.stringify(ranges as Object);
-      const raw: string = nativeCore.setViewportCollapsedRanges(docKey, rangesJson);
+      const raw: string = nativeCore.setViewportCollapsedRanges(docKey, rangesJson, paneId);
       return NativeFacade.parseFoldMutationResult(raw);
     } catch (_e) {
       return { ok: false, collapsedRanges: [] };
@@ -1157,10 +1376,11 @@ export class NativeFacade {
 
   public static expandOrCollapseAllFolds(
     docKey: string,
-    collapseAll: boolean
+    collapseAll: boolean,
+    paneId: number = 0
   ): FoldMutationResult {
     try {
-      const raw: string = nativeCore.expandOrCollapseAllFolds(docKey, collapseAll);
+      const raw: string = nativeCore.expandOrCollapseAllFolds(docKey, collapseAll, paneId);
       return NativeFacade.parseFoldMutationResult(raw);
     } catch (_e) {
       return { ok: false, collapsedRanges: [] };
@@ -1592,5 +1812,649 @@ export class NativeFacade {
     } catch (_e) {
       return NativeFacade.parseSemanticNavResponse('');
     }
+  }
+
+  // ============================================================================
+  // Phase 1: Pure-Offline Read-Only Git (Tier 1 + Tier 2) & Two-Phase .git Copy
+  // ============================================================================
+
+  public static async measureDotGitDirectory(
+    rootPath: string,
+    earlyStopBytes: number = 0
+  ): Promise<DotGitSizeStatsModel> {
+    try {
+      const raw: string = await nativeCore.measureDotGitDirectory(rootPath, earlyStopBytes);
+      const parsed: RawDotGitSizeStatsJson = json.parse(raw) as RawDotGitSizeStatsJson;
+      if (parsed !== null) {
+        return {
+          hasDotGit: parsed.hasDotGit === true,
+          isGitFile: parsed.isGitFile === true,
+          dotGitBytes: parsed.dotGitBytes ?? 0,
+          dotGitFiles: parsed.dotGitFiles ?? 0,
+          exceededScanCap: parsed.exceededScanCap === true
+        };
+      }
+    } catch (_e) {
+      // Fallback handled below
+    }
+    return {
+      hasDotGit: false,
+      isGitFile: false,
+      dotGitBytes: 0,
+      dotGitFiles: 0,
+      exceededScanCap: false
+    };
+  }
+
+  public static async copyDotGitIntoSandboxProject(
+    taskId: string,
+    srcDirPath: string,
+    targetProjectPath: string,
+    maxTotalBytes: number,
+    existingBytes: number
+  ): Promise<ImportTaskResult> {
+    try {
+      const raw: string = await nativeCore.copyDotGitIntoSandboxProject(
+        taskId,
+        srcDirPath,
+        targetProjectPath,
+        maxTotalBytes,
+        existingBytes
+      );
+      const parsed: ImportTaskResult = json.parse(raw) as ImportTaskResult;
+      if (parsed !== null) {
+        return {
+          ok: parsed.ok === true,
+          errorCode: parsed.errorCode ?? 'IO_ERROR',
+          message: parsed.message ?? '',
+          projectPath: parsed.projectPath ?? targetProjectPath,
+          totalFiles: parsed.totalFiles ?? 0,
+          totalBytes: parsed.totalBytes ?? 0
+        };
+      }
+    } catch (err) {
+      const e: Error = err as Error;
+      return {
+        ok: false,
+        errorCode: 'IO_ERROR',
+        message: e.message,
+        projectPath: targetProjectPath,
+        totalFiles: 0,
+        totalBytes: 0
+      };
+    }
+    return {
+      ok: false,
+      errorCode: 'IO_ERROR',
+      message: 'Failed to parse .git copy result',
+      projectPath: targetProjectPath,
+      totalFiles: 0,
+      totalBytes: 0
+    };
+  }
+
+  public static gitIsRuntimeAvailable(): boolean {
+    try {
+      return nativeCore.gitIsRuntimeAvailable();
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  private static parseGitCommitItem(raw: RawGitCommitJson): GitCommitSummaryModel {
+    const parents: Array<string> = [];
+    if (raw.parentOids !== undefined) {
+      for (let i = 0; i < raw.parentOids.length; i++) {
+        parents.push(raw.parentOids[i]);
+      }
+    }
+    return {
+      oid: raw.oid ?? '',
+      shortOid: raw.shortOid ?? '',
+      authorName: raw.authorName ?? '',
+      authorEmail: raw.authorEmail ?? '',
+      authorTimeSec: raw.authorTimeSec ?? 0,
+      committerName: raw.committerName ?? '',
+      committerTimeSec: raw.committerTimeSec ?? 0,
+      summary: raw.summary ?? '',
+      message: raw.message ?? '',
+      parentOids: parents
+    };
+  }
+
+  private static parseGitChangedFiles(
+    rawFiles: Array<RawGitChangedFileJson> | undefined
+  ): Array<GitChangedFileItemModel> {
+    const out: Array<GitChangedFileItemModel> = [];
+    if (rawFiles === undefined) {
+      return out;
+    }
+    for (let i = 0; i < rawFiles.length; i++) {
+      const f: RawGitChangedFileJson = rawFiles[i];
+      out.push({
+        path: f.path ?? '',
+        oldPath: f.oldPath ?? (f.path ?? ''),
+        status: f.status ?? 'M',
+        additions: f.additions ?? 0,
+        deletions: f.deletions ?? 0,
+        isBinary: f.isBinary === true
+      });
+    }
+    return out;
+  }
+
+  private static parseGitFileDiff(rawStr: string, fallbackPath: string): GitFileDiffModel {
+    try {
+      const parsed: RawGitFileDiffJson = json.parse(rawStr) as RawGitFileDiffJson;
+      if (parsed !== null) {
+        const hunks: Array<GitDiffHunkModel> = [];
+        const rawHunks: Array<RawGitDiffHunkJson> = parsed.hunks ?? [];
+        for (let i = 0; i < rawHunks.length; i++) {
+          const h: RawGitDiffHunkJson = rawHunks[i];
+          const lines: Array<GitDiffLineModel> = [];
+          const rawLines: Array<RawGitDiffLineJson> = h.lines ?? [];
+          for (let j = 0; j < rawLines.length; j++) {
+            const ln: RawGitDiffLineJson = rawLines[j];
+            const spans: Array<GitDiffInlineSpanModel> = [];
+            const rawSpans: Array<RawGitDiffInlineSpanJson> = ln.inlineSpans ?? [];
+            for (let k = 0; k < rawSpans.length; k++) {
+              spans.push({
+                startCol: rawSpans[k].startCol ?? 0,
+                endCol: rawSpans[k].endCol ?? 0
+              });
+            }
+            lines.push({
+              kind: ln.kind ?? ' ',
+              oldLine: ln.oldLine ?? 0,
+              newLine: ln.newLine ?? 0,
+              text: ln.text ?? '',
+              inlineSpans: spans
+            });
+          }
+          hunks.push({
+            header: h.header ?? '',
+            oldStart: h.oldStart ?? 0,
+            oldCount: h.oldCount ?? 0,
+            newStart: h.newStart ?? 0,
+            newCount: h.newCount ?? 0,
+            lines: lines
+          });
+        }
+        const markers: Array<GitGutterMarkerModel> = [];
+        const rawMarkers: Array<RawGitGutterMarkerJson> = parsed.gutterMarkers ?? [];
+        for (let i = 0; i < rawMarkers.length; i++) {
+          markers.push({
+            kind: rawMarkers[i].kind ?? 'MOD',
+            startLine: rawMarkers[i].startLine ?? 1,
+            endLine: rawMarkers[i].endLine ?? 1
+          });
+        }
+        return {
+          ok: parsed.ok === true,
+          path: parsed.path ?? fallbackPath,
+          oldPath: parsed.oldPath ?? (parsed.path ?? fallbackPath),
+          status: parsed.status ?? 'M',
+          oldOid: parsed.oldOid ?? '',
+          newOid: parsed.newOid ?? '',
+          isBinary: parsed.isBinary === true,
+          truncated: parsed.truncated === true,
+          additions: parsed.additions ?? 0,
+          deletions: parsed.deletions ?? 0,
+          gutterMarkers: markers,
+          hunks: hunks,
+          errorMessage: parsed.errorMessage ?? ''
+        };
+      }
+    } catch (_e) {
+      // Fallback below
+    }
+    return {
+      ok: false,
+      path: fallbackPath,
+      oldPath: fallbackPath,
+      status: ' ',
+      oldOid: '',
+      newOid: '',
+      isBinary: false,
+      truncated: false,
+      additions: 0,
+      deletions: 0,
+      gutterMarkers: [],
+      hunks: [],
+      errorMessage: '无法解析 Git 差异结果'
+    };
+  }
+
+  public static async gitInspectRepo(rootPath: string): Promise<GitRepoOverviewModel> {
+    try {
+      const raw: string = await nativeCore.gitInspectRepo(rootPath);
+      const parsed: RawGitRepoOverviewJson = json.parse(raw) as RawGitRepoOverviewJson;
+      if (parsed !== null) {
+        const branches: Array<GitBranchItemModel> = [];
+        const rawBranches: Array<RawGitBranchJson> = parsed.branches ?? [];
+        for (let i = 0; i < rawBranches.length; i++) {
+          const b: RawGitBranchJson = rawBranches[i];
+          branches.push({
+            name: b.name ?? '',
+            fullRef: b.fullRef ?? '',
+            oid: b.oid ?? '',
+            shortOid: b.shortOid ?? '',
+            isHead: b.isHead === true
+          });
+        }
+        const tags: Array<GitTagItemModel> = [];
+        const rawTags: Array<RawGitTagJson> = parsed.tags ?? [];
+        for (let i = 0; i < rawTags.length; i++) {
+          const t: RawGitTagJson = rawTags[i];
+          tags.push({
+            name: t.name ?? '',
+            fullRef: t.fullRef ?? '',
+            oid: t.oid ?? '',
+            shortOid: t.shortOid ?? ''
+          });
+        }
+        return {
+          ok: parsed.ok === true,
+          available: parsed.available !== false,
+          isGitRepo: parsed.isGitRepo === true,
+          headRef: parsed.headRef ?? '',
+          headBranch: parsed.headBranch ?? '',
+          headOid: parsed.headOid ?? '',
+          headShortOid: parsed.headShortOid ?? '',
+          isDetached: parsed.isDetached === true,
+          isUnborn: parsed.isUnborn === true,
+          isBare: parsed.isBare === true,
+          branches: branches,
+          tags: tags,
+          errorMessage: parsed.errorMessage ?? ''
+        };
+      }
+    } catch (err) {
+      const e: Error = err as Error;
+      return {
+        ok: false,
+        available: false,
+        isGitRepo: false,
+        headRef: '',
+        headBranch: '',
+        headOid: '',
+        headShortOid: '',
+        isDetached: false,
+        isUnborn: false,
+        isBare: false,
+        branches: [],
+        tags: [],
+        errorMessage: e.message
+      };
+    }
+    return {
+      ok: false,
+      available: false,
+      isGitRepo: false,
+      headRef: '',
+      headBranch: '',
+      headOid: '',
+      headShortOid: '',
+      isDetached: false,
+      isUnborn: false,
+      isBare: false,
+      branches: [],
+      tags: [],
+      errorMessage: '无法检查 Git 仓库'
+    };
+  }
+
+  public static async gitListCommits(
+    rootPath: string,
+    refOrOid: string,
+    relFilePath: string,
+    skip: number,
+    limit: number
+  ): Promise<GitCommitListResultModel> {
+    try {
+      const raw: string = await nativeCore.gitListCommits(
+        rootPath,
+        refOrOid,
+        relFilePath,
+        skip,
+        limit
+      );
+      const parsed: RawGitCommitListJson = json.parse(raw) as RawGitCommitListJson;
+      if (parsed !== null) {
+        const commits: Array<GitCommitSummaryModel> = [];
+        const rawCommits: Array<RawGitCommitJson> = parsed.commits ?? [];
+        for (let i = 0; i < rawCommits.length; i++) {
+          commits.push(NativeFacade.parseGitCommitItem(rawCommits[i]));
+        }
+        return {
+          ok: parsed.ok === true,
+          hasMore: parsed.hasMore === true,
+          commits: commits,
+          errorMessage: parsed.errorMessage ?? ''
+        };
+      }
+    } catch (err) {
+      const e: Error = err as Error;
+      return {
+        ok: false,
+        hasMore: false,
+        commits: [],
+        errorMessage: e.message
+      };
+    }
+    return {
+      ok: false,
+      hasMore: false,
+      commits: [],
+      errorMessage: '无法加载提交历史'
+    };
+  }
+
+  public static async gitGetCommitDetail(
+    rootPath: string,
+    commitOid: string
+  ): Promise<GitCommitDetailModel> {
+    try {
+      const raw: string = await nativeCore.gitGetCommitDetail(rootPath, commitOid);
+      const parsed: RawGitCommitDetailJson = json.parse(raw) as RawGitCommitDetailJson;
+      if (parsed !== null) {
+        return {
+          ok: parsed.ok === true,
+          commit: parsed.commit !== undefined ? NativeFacade.parseGitCommitItem(parsed.commit) : null,
+          files: NativeFacade.parseGitChangedFiles(parsed.files),
+          totalAdditions: parsed.totalAdditions ?? 0,
+          totalDeletions: parsed.totalDeletions ?? 0,
+          errorMessage: parsed.errorMessage ?? ''
+        };
+      }
+    } catch (err) {
+      const e: Error = err as Error;
+      return {
+        ok: false,
+        commit: null,
+        files: [],
+        totalAdditions: 0,
+        totalDeletions: 0,
+        errorMessage: e.message
+      };
+    }
+    return {
+      ok: false,
+      commit: null,
+      files: [],
+      totalAdditions: 0,
+      totalDeletions: 0,
+      errorMessage: '无法读取提交详情'
+    };
+  }
+
+  public static async gitDiffCommitFile(
+    rootPath: string,
+    commitOid: string,
+    relPath: string,
+    contextLines: number = 3
+  ): Promise<GitFileDiffModel> {
+    try {
+      const raw: string = await nativeCore.gitDiffCommitFile(
+        rootPath,
+        commitOid,
+        relPath,
+        contextLines
+      );
+      return NativeFacade.parseGitFileDiff(raw, relPath);
+    } catch (_e) {
+      return NativeFacade.parseGitFileDiff('', relPath);
+    }
+  }
+
+  public static async gitDiffRefsSummary(
+    rootPath: string,
+    baseRefOrOid: string,
+    targetRefOrOid: string
+  ): Promise<GitRefCompareSummaryModel> {
+    try {
+      const raw: string = await nativeCore.gitDiffRefs(
+        rootPath,
+        baseRefOrOid,
+        targetRefOrOid,
+        '',
+        3
+      );
+      const parsed: RawGitRefCompareSummaryJson = json.parse(raw) as RawGitRefCompareSummaryJson;
+      if (parsed !== null) {
+        return {
+          ok: parsed.ok === true,
+          files: NativeFacade.parseGitChangedFiles(parsed.files),
+          totalAdditions: parsed.totalAdditions ?? 0,
+          totalDeletions: parsed.totalDeletions ?? 0,
+          errorMessage: parsed.errorMessage ?? ''
+        };
+      }
+    } catch (err) {
+      const e: Error = err as Error;
+      return {
+        ok: false,
+        files: [],
+        totalAdditions: 0,
+        totalDeletions: 0,
+        errorMessage: e.message
+      };
+    }
+    return {
+      ok: false,
+      files: [],
+      totalAdditions: 0,
+      totalDeletions: 0,
+      errorMessage: '无法对比所选引用'
+    };
+  }
+
+  public static async gitDiffRefsFile(
+    rootPath: string,
+    baseRefOrOid: string,
+    targetRefOrOid: string,
+    relPath: string,
+    contextLines: number = 3
+  ): Promise<GitFileDiffModel> {
+    try {
+      const raw: string = await nativeCore.gitDiffRefs(
+        rootPath,
+        baseRefOrOid,
+        targetRefOrOid,
+        relPath,
+        contextLines
+      );
+      return NativeFacade.parseGitFileDiff(raw, relPath);
+    } catch (_e) {
+      return NativeFacade.parseGitFileDiff('', relPath);
+    }
+  }
+
+  public static async gitWorkingTreeStatus(
+    rootPath: string,
+    maxEntries: number = 2000
+  ): Promise<GitWorkingTreeStatusModel> {
+    try {
+      const raw: string = await nativeCore.gitWorkingTreeStatus(rootPath, maxEntries);
+      const parsed: RawGitWorkingTreeStatusJson = json.parse(raw) as RawGitWorkingTreeStatusJson;
+      if (parsed !== null) {
+        const entries: Array<GitWorkingStatusEntryModel> = [];
+        const rawEntries: Array<RawGitWorkingStatusEntryJson> = parsed.entries ?? [];
+        for (let i = 0; i < rawEntries.length; i++) {
+          const e: RawGitWorkingStatusEntryJson = rawEntries[i];
+          entries.push({
+            path: e.path ?? '',
+            status: e.status ?? 'M',
+            staged: e.staged === true,
+            unstaged: e.unstaged === true
+          });
+        }
+        return {
+          ok: parsed.ok === true,
+          headOid: parsed.headOid ?? '',
+          truncated: parsed.truncated === true,
+          entries: entries,
+          errorMessage: parsed.errorMessage ?? ''
+        };
+      }
+    } catch (err) {
+      const e: Error = err as Error;
+      return {
+        ok: false,
+        headOid: '',
+        truncated: false,
+        entries: [],
+        errorMessage: e.message
+      };
+    }
+    return {
+      ok: false,
+      headOid: '',
+      truncated: false,
+      entries: [],
+      errorMessage: '无法读取工作区变更状态'
+    };
+  }
+
+  public static async gitDiffWorkingFile(
+    rootPath: string,
+    relPath: string,
+    contextLines: number = 3
+  ): Promise<GitFileDiffModel> {
+    try {
+      const raw: string = await nativeCore.gitDiffWorkingFile(rootPath, relPath, contextLines);
+      return NativeFacade.parseGitFileDiff(raw, relPath);
+    } catch (_e) {
+      return NativeFacade.parseGitFileDiff('', relPath);
+    }
+  }
+
+  public static setViewportGitGutterMarkers(
+    docKey: string,
+    markers: Array<GitGutterMarkerModel>,
+    paneId: number = 0
+  ): void {
+    try {
+      const payload: string = markers.length > 0 ? json.stringify(markers as Object) : '[]';
+      nativeCore.setViewportGitGutterMarkers(docKey, payload, paneId);
+    } catch (_e) {
+      // Ignore viewport gutter sync error
+    }
+  }
+
+  // ============================================================================
+  // Phase 2 Git (Tier 3): In-Memory Historical Blob Snapshot & Line-Level Blame
+  // ============================================================================
+
+  public static async gitReadBlobAtCommit(
+    rootPath: string,
+    commitOid: string,
+    relPath: string,
+    maxBytes: number = 10 * 1024 * 1024
+  ): Promise<GitBlobSnapshotModel> {
+    try {
+      const raw: string = await nativeCore.gitReadBlobAtCommit(
+        rootPath,
+        commitOid,
+        relPath,
+        maxBytes
+      );
+      const parsed: RawGitBlobSnapshotJson = json.parse(raw) as RawGitBlobSnapshotJson;
+      if (parsed !== null) {
+        return {
+          ok: parsed.ok === true,
+          exists: parsed.exists === true,
+          isBinary: parsed.isBinary === true,
+          oversize: parsed.oversize === true,
+          sizeBytes: parsed.sizeBytes ?? 0,
+          oid: parsed.oid ?? '',
+          contentUtf8: parsed.contentUtf8 ?? '',
+          errorMessage: parsed.errorMessage ?? ''
+        };
+      }
+    } catch (err) {
+      const e: Error = err as Error;
+      return {
+        ok: false,
+        exists: false,
+        isBinary: false,
+        oversize: false,
+        sizeBytes: 0,
+        oid: '',
+        contentUtf8: '',
+        errorMessage: e.message
+      };
+    }
+    return {
+      ok: false,
+      exists: false,
+      isBinary: false,
+      oversize: false,
+      sizeBytes: 0,
+      oid: '',
+      contentUtf8: '',
+      errorMessage: '无法读取历史文件快照'
+    };
+  }
+
+  public static async gitBlameFile(
+    rootPath: string,
+    revOrNull: string,
+    relPath: string,
+    maxCommits: number = 2000
+  ): Promise<GitBlameFileModel> {
+    try {
+      const raw: string = await nativeCore.gitBlameFile(
+        rootPath,
+        revOrNull,
+        relPath,
+        maxCommits
+      );
+      const parsed: RawGitBlameFileJson = json.parse(raw) as RawGitBlameFileJson;
+      if (parsed !== null) {
+        const ranges: Array<GitBlameRangeModel> = [];
+        const rawRanges: Array<RawGitBlameRangeJson> = parsed.ranges ?? [];
+        for (let i = 0; i < rawRanges.length; i++) {
+          const r: RawGitBlameRangeJson = rawRanges[i];
+          ranges.push({
+            startLine: r.startLine ?? 1,
+            lineCount: r.lineCount ?? 0,
+            origStartLine: r.origStartLine ?? 1,
+            oid: r.oid ?? '',
+            shortOid: r.shortOid ?? '',
+            authorName: r.authorName ?? '',
+            authorEmail: r.authorEmail ?? '',
+            authorTimeSec: r.authorTimeSec ?? 0,
+            summary: r.summary ?? ''
+          });
+        }
+        return {
+          ok: parsed.ok === true,
+          path: parsed.path ?? relPath,
+          revOid: parsed.revOid ?? '',
+          totalLines: parsed.totalLines ?? 0,
+          ranges: ranges,
+          errorMessage: parsed.errorMessage ?? ''
+        };
+      }
+    } catch (err) {
+      const e: Error = err as Error;
+      return {
+        ok: false,
+        path: relPath,
+        revOid: '',
+        totalLines: 0,
+        ranges: [],
+        errorMessage: e.message
+      };
+    }
+    return {
+      ok: false,
+      path: relPath,
+      revOid: '',
+      totalLines: 0,
+      ranges: [],
+      errorMessage: '无法计算文件 Git Blame 信息'
+    };
   }
 }

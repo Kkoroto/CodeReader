@@ -18,6 +18,7 @@ export type SidebarSection =
   'OUTLINE' |
   'PROJECT_SEARCH' |
   'SYMBOL_SEARCH' |
+  'GIT' |
   'SANDBOX_PROJECTS';
 
 export interface ProjectDescriptor {
@@ -266,6 +267,8 @@ export function getSymbolKindBadgeText(kind: string): string {
   return '[•]';
 }
 
+export type TabKind = 'CODE' | 'MARKDOWN_PREVIEW';
+
 export interface PersistedTabEntry {
   relPath: string;
   topPhysicalLine: number;
@@ -274,6 +277,7 @@ export interface PersistedTabEntry {
   activeLine: number;
   softWrap: boolean;
   collapsedRanges?: Array<FoldRangeItem>;
+  tabKind?: TabKind;
 }
 
 export interface ProjectSessionPayload {
@@ -283,6 +287,11 @@ export interface ProjectSessionPayload {
   fontSizeFp: number;
   tabs: Array<PersistedTabEntry>;
   navHistoryJson?: string;
+  splitPaneEnabled?: boolean;
+  splitRatio?: number;
+  sidebarWidthVp?: number;
+  secondaryActiveTabRelPath?: string;
+  secondaryTabs?: Array<PersistedTabEntry>;
 }
 
 export interface TabViewState {
@@ -301,6 +310,16 @@ export interface TabViewState {
   observedSizeBytes: number;
   externalModifiedPending: boolean;
   externalDeletedPending: boolean;
+  tabKind?: TabKind;
+}
+
+export interface SplitPaneLayoutState {
+  supported: boolean;
+  enabled: boolean;
+  activePaneId: number;
+  splitRatio: number;
+  sidebarWidthVp: number;
+  lastFocusedMdRelPath: string;
 }
 
 export interface FileTreeNode {
@@ -362,6 +381,7 @@ export interface ViewportStateSnapshot {
 
 export interface ViewportCanvasEvent {
   type: string;
+  paneId: number;
   docKey: string;
   topPhysicalLine: number;
   topLineSubPx: number;
@@ -406,12 +426,14 @@ export interface GotoLineDialogState {
 
 export interface ViewportContextMenuState {
   visible: boolean;
+  paneId: number;
   xVp: number;
   yVp: number;
   line: number;
   col: number;
   token: string;
   selectedText: string;
+  hasDragSelection: boolean;
 }
 
 export interface SelectionBubbleState {
@@ -488,6 +510,272 @@ export interface SingleFileBannerState {
   fileSizeBytes: number;
 }
 
+// ============================================================================
+// Phase 1: Pure-Offline Read-Only Git (Tier 1 + Tier 2) & Phone .git Prompt
+// ============================================================================
+
+export interface DotGitSizeStatsModel {
+  hasDotGit: boolean;
+  isGitFile: boolean;
+  dotGitBytes: number;
+  dotGitFiles: number;
+  exceededScanCap: boolean;
+}
+
+export interface GitLargeImportPromptState {
+  visible: boolean;
+  projectName: string;
+  dotGitBytes: number;
+  dotGitFiles: number;
+  bodyCopyRunning: boolean;
+  bodyCopyDone: boolean;
+  bodyFilesDone: number;
+  bodyFilesTotal: number;
+  bodyBytesDone: number;
+  bodyBytesTotal: number;
+  bodyCurrentFile: string;
+}
+
+export interface GitBranchItemModel {
+  name: string;
+  fullRef: string;
+  oid: string;
+  shortOid: string;
+  isHead: boolean;
+}
+
+export interface GitTagItemModel {
+  name: string;
+  fullRef: string;
+  oid: string;
+  shortOid: string;
+}
+
+export interface GitRepoOverviewModel {
+  ok: boolean;
+  available: boolean;
+  isGitRepo: boolean;
+  headRef: string;
+  headBranch: string;
+  headOid: string;
+  headShortOid: string;
+  isDetached: boolean;
+  isUnborn: boolean;
+  isBare: boolean;
+  branches: Array<GitBranchItemModel>;
+  tags: Array<GitTagItemModel>;
+  errorMessage: string;
+}
+
+export interface GitCommitSummaryModel {
+  oid: string;
+  shortOid: string;
+  authorName: string;
+  authorEmail: string;
+  authorTimeSec: number;
+  committerName: string;
+  committerTimeSec: number;
+  summary: string;
+  message: string;
+  parentOids: Array<string>;
+}
+
+export interface GitCommitListResultModel {
+  ok: boolean;
+  hasMore: boolean;
+  commits: Array<GitCommitSummaryModel>;
+  errorMessage: string;
+}
+
+export interface GitChangedFileItemModel {
+  path: string;
+  oldPath: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  isBinary: boolean;
+}
+
+export interface GitCommitDetailModel {
+  ok: boolean;
+  commit: GitCommitSummaryModel | null;
+  files: Array<GitChangedFileItemModel>;
+  totalAdditions: number;
+  totalDeletions: number;
+  errorMessage: string;
+}
+
+export interface GitDiffInlineSpanModel {
+  startCol: number;
+  endCol: number;
+}
+
+export interface GitDiffLineModel {
+  kind: string;
+  oldLine: number;
+  newLine: number;
+  text: string;
+  inlineSpans: Array<GitDiffInlineSpanModel>;
+}
+
+export interface GitDiffHunkModel {
+  header: string;
+  oldStart: number;
+  oldCount: number;
+  newStart: number;
+  newCount: number;
+  lines: Array<GitDiffLineModel>;
+}
+
+export interface GitGutterMarkerModel {
+  kind: string;
+  startLine: number;
+  endLine: number;
+}
+
+export interface GitFileDiffModel {
+  ok: boolean;
+  path: string;
+  oldPath: string;
+  status: string;
+  oldOid: string;
+  newOid: string;
+  isBinary: boolean;
+  truncated: boolean;
+  additions: number;
+  deletions: number;
+  gutterMarkers: Array<GitGutterMarkerModel>;
+  hunks: Array<GitDiffHunkModel>;
+  errorMessage: string;
+}
+
+export interface GitRefCompareSummaryModel {
+  ok: boolean;
+  files: Array<GitChangedFileItemModel>;
+  totalAdditions: number;
+  totalDeletions: number;
+  errorMessage: string;
+}
+
+export interface GitWorkingStatusEntryModel {
+  path: string;
+  status: string;
+  staged: boolean;
+  unstaged: boolean;
+}
+
+export interface GitWorkingTreeStatusModel {
+  ok: boolean;
+  headOid: string;
+  truncated: boolean;
+  entries: Array<GitWorkingStatusEntryModel>;
+  errorMessage: string;
+}
+
+export type GitSidebarSubTab = 'STATUS' | 'HISTORY' | 'COMPARE';
+export type GitDiffSourceKind = 'WORKING' | 'COMMIT' | 'REF_COMPARE';
+
+export interface GitPanelState {
+  loadingRepo: boolean;
+  runtimeAvailable: boolean;
+  repo: GitRepoOverviewModel;
+  activeSubTab: GitSidebarSubTab;
+  selectedRef: string;
+  filterCurrentFileOnly: boolean;
+  filterRelPath: string;
+  commits: Array<GitCommitSummaryModel>;
+  commitsHasMore: boolean;
+  commitsLoading: boolean;
+  selectedCommitOid: string;
+  commitDetailLoading: boolean;
+  commitDetail: GitCommitDetailModel | null;
+  statusLoading: boolean;
+  workingStatus: GitWorkingTreeStatusModel;
+  compareBaseRef: string;
+  compareTargetRef: string;
+  compareLoading: boolean;
+  compareSummary: GitRefCompareSummaryModel | null;
+  errorBanner: string;
+}
+
+export interface GitDiffViewerState {
+  visible: boolean;
+  loading: boolean;
+  sourceKind: GitDiffSourceKind;
+  title: string;
+  subtitle: string;
+  relPath: string;
+  commitOid: string;
+  baseRef: string;
+  targetRef: string;
+  contextLines: number;
+  diff: GitFileDiffModel | null;
+  activeHunkIndex: number;
+}
+
+// ============================================================================
+// Phase 2 Git (Tier 3): Historical Read-Only Blob Snapshot & Line-Level Blame
+// ============================================================================
+
+export interface GitBlobSnapshotModel {
+  ok: boolean;
+  exists: boolean;
+  isBinary: boolean;
+  oversize: boolean;
+  sizeBytes: number;
+  oid: string;
+  contentUtf8: string;
+  errorMessage: string;
+}
+
+export interface GitBlameRangeModel {
+  startLine: number;
+  lineCount: number;
+  origStartLine: number;
+  oid: string;
+  shortOid: string;
+  authorName: string;
+  authorEmail: string;
+  authorTimeSec: number;
+  summary: string;
+}
+
+export interface GitBlameFileModel {
+  ok: boolean;
+  path: string;
+  revOid: string;
+  totalLines: number;
+  ranges: Array<GitBlameRangeModel>;
+  errorMessage: string;
+}
+
+export interface GitBlobViewerState {
+  visible: boolean;
+  loading: boolean;
+  commitOid: string;
+  shortOid: string;
+  commitSummary: string;
+  relPath: string;
+  snapshot: GitBlobSnapshotModel | null;
+  focusLine: number;
+}
+
+export interface GitBlameViewerState {
+  visible: boolean;
+  loading: boolean;
+  revSpec: string;
+  revOid: string;
+  revShortOid: string;
+  relPath: string;
+  blame: GitBlameFileModel | null;
+  contentUtf8: string;
+  contentOversize: boolean;
+  contentBinary: boolean;
+  selectedCommitOid: string;
+  focusLine: number;
+  errorMessage: string;
+}
+
 export function cloneTabViewState(src: TabViewState, newTitle: string): TabViewState {
   const copy: TabViewState = {
     tabId: src.tabId,
@@ -504,7 +792,8 @@ export function cloneTabViewState(src: TabViewState, newTitle: string): TabViewS
     observedMtimeNs: src.observedMtimeNs,
     observedSizeBytes: src.observedSizeBytes,
     externalModifiedPending: src.externalModifiedPending,
-    externalDeletedPending: src.externalDeletedPending
+    externalDeletedPending: src.externalDeletedPending,
+    tabKind: src.tabKind
   };
   return copy;
 }

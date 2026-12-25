@@ -3,7 +3,11 @@ import {
   SemanticLocationModel,
   getSymbolKindBadgeText
 } from '../model/WorkspaceModels';
-import { UI_KEY_REFERENCES_PANEL, WorkspaceStore } from '../state/WorkspaceStore';
+import {
+  UI_KEY_REFERENCES_PANEL,
+  UI_KEY_SAFE_BOTTOM_VP,
+  WorkspaceStore
+} from '../state/WorkspaceStore';
 import { LOCAL_COLOR_ANIM } from '../theme/MotionTokens';
 import {
   THEME_COLOR_MODE_KEY,
@@ -21,6 +25,7 @@ interface HighlightParts {
 @Component
 export struct ReferencesPanel {
   @StorageLink(THEME_COLOR_MODE_KEY) colorMode: number = 0;
+  @StorageLink(UI_KEY_SAFE_BOTTOM_VP) safeBottomVp: number = 0;
   @StorageLink(UI_KEY_REFERENCES_PANEL) referencesPanel: ReferencesPanelState = {
     visible: false,
     symbolName: '',
@@ -97,7 +102,7 @@ export struct ReferencesPanel {
             .fontWeight(FontWeight.Medium)
             .fontColor(
               idx === this.referencesPanel.activeIndex
-                ? this.getPalette().accentPrimary
+                ? this.getPalette().accentText
                 : this.getPalette().textSecondary
             )
             .maxLines(1)
@@ -118,7 +123,7 @@ export struct ReferencesPanel {
     .backgroundColor(
       idx === this.referencesPanel.activeIndex
         ? this.getPalette().highlightActiveLine
-        : Color.Transparent
+        : this.getPalette().bgSidebar
     )
     .border({ width: { bottom: 1 }, color: this.getPalette().borderSubtle })
     .animation(LOCAL_COLOR_ANIM)
@@ -190,6 +195,7 @@ export struct ReferencesPanel {
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)
+        .contentEndOffset(this.safeBottomVp)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
     }

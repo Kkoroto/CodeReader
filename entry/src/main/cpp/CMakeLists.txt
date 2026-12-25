@@ -78,6 +78,7 @@ if(OHOS)
     set(CR_LIBCLANG_INC "${CODEREADER_ROOT}/prebuilt/arm64-v8a/poc05_libclang/include")
     set(CR_OXC_FFI_LIB "${CODEREADER_ROOT}/prebuilt/arm64-v8a/poc06_rust/lib/libcodereader_rust_ffi.a")
     set(CR_OXC_FFI_INC "${CODEREADER_ROOT}/prebuilt/arm64-v8a/poc06_rust/include")
+    set(CR_GIT_FFI_SO "${CODEREADER_ROOT}/entry/libs/arm64-v8a/libcodereader_git_ffi.so")
     option(CODEREADER_BUILD_NAPI "Build HarmonyOS NAPI shared library libcodereader.so" ON)
 else()
     set(CR_TREESITTER_LIB "${CODEREADER_ROOT}/prebuilt/host-x86_64/libcr_treesitter_m3.a")
@@ -121,6 +122,7 @@ add_library(codereader_m4_core STATIC
     "${CMAKE_CURRENT_LIST_DIR}/semantic/rust_semantic_adapter.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/semantic/jsts_semantic_adapter.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/semantic/semantic_service.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/git/git_service.cpp"
 )
 
 target_include_directories(codereader_m4_core PUBLIC
@@ -143,6 +145,11 @@ if(OHOS AND EXISTS "${CR_OXC_FFI_LIB}")
     target_compile_definitions(codereader_m4_core PRIVATE CODEREADER_HAS_OXC_FFI=1)
     target_include_directories(codereader_m4_core PRIVATE "${CR_OXC_FFI_INC}")
     target_link_libraries(codereader_m4_core PUBLIC "${CR_OXC_FFI_LIB}")
+endif()
+
+if(OHOS AND EXISTS "${CR_GIT_FFI_SO}")
+    target_compile_definitions(codereader_m4_core PRIVATE CODEREADER_HAS_GIT_FFI=1)
+    target_link_libraries(codereader_m4_core PUBLIC "${CR_GIT_FFI_SO}")
 endif()
 
 if(CODEREADER_BUILD_NAPI)

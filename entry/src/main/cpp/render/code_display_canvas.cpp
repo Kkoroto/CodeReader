@@ -60,38 +60,44 @@ struct ThemeColors {
     uint32_t fold_badge_fill;
     uint32_t fold_badge_border;
     uint32_t fold_badge_text;
+    uint32_t git_add;
+    uint32_t git_mod;
+    uint32_t git_del;
 };
 
 constexpr ThemeColors kDarkPalette = {
-    0xFF181A1FU, // canvas
-    0xFF181A1FU, // gutter
-    0xFF2C313CU, // border
-    0xFF222733U, // activeLine
-    0xFFE2E8F0U, // activeGutterText
-    0xFF6B7688U, // gutterText
-    0xFFD8DEE9U, // codeText
-    0xFFC792EAU, // keyword
-    0xFF82AAFFU, // type
-    0xFF60A5FAU, // function
-    0xFF7DD3FCU, // propertyOrKey
-    0xFFC3E88DU, // string
-    0xFFF78C6CU, // number
-    0xFFF472B6U, // boolOrNull
-    0xFF6E7D96U, // comment
-    0xFFFFCB6BU, // annotation
-    0xFF89DDFFU, // punct
-    0x4438BDF8U, // sameToken
+    0xFF100F14U, // canvas (93.5% obsidian-violet black)
+    0xFF100F14U, // gutter
+    0xFF2B273AU, // border
+    0xFF1B1826U, // activeLine
+    0xFFECEAF5U, // activeGutterText
+    0xFF655F7BU, // gutterText
+    0xFFE4E1F0U, // codeText
+    0xFFC084FCU, // keyword (vibrant royal amethyst)
+    0xFFA5B4FCU, // type (soft periwinkle lavender)
+    0xFF93C5FDU, // function (luminous sky highlight)
+    0xFFD8B4FEU, // propertyOrKey (pale orchid)
+    0xFFA7E3A0U, // string (soft mint green)
+    0xFFFCA567U, // number (warm peach amber)
+    0xFFF472B6U, // boolOrNull (rose pink)
+    0xFF6E6885U, // comment (muted twilight slate)
+    0xFFFCD34DU, // annotation (warm gold)
+    0xFFA8A2C0U, // punct (soft lilac grey)
+    0x44A78BFAU, // sameToken (lavender glow)
     0x55EAB308U, // searchAll
     0x88F97316U, // searchCurrentFill
     0xFFF97316U, // searchCurrentBorder
-    0x662563EBU, // selection
-    0x3338BDF8U, // bracketMatchFill
-    0xFF38BDF8U, // bracketMatchBorder
+    0x667243E6U, // selection (deep brand violet)
+    0x389B72FFU, // bracketMatchFill
+    0xFFB89BFFU, // bracketMatchBorder
     0x33EF4444U, // bracketErrFill
     0xFFEF4444U, // bracketErrBorder
-    0xFF282C34U, // foldBadgeFill
-    0xFF4B5563U, // foldBadgeBorder
-    0xFF9CA3AFU, // foldBadgeText
+    0xFF1D182DU, // foldBadgeFill
+    0xFF4C3390U, // foldBadgeBorder
+    0xFFC4B5FDU, // foldBadgeText
+    0xFF34D399U, // gitAdd
+    0xFF9B72FFU, // gitMod
+    0xFFF87171U, // gitDel
 };
 
 constexpr ThemeColors kLightPalette = {
@@ -124,6 +130,9 @@ constexpr ThemeColors kLightPalette = {
     0xFFF1F5F9U, // foldBadgeFill
     0xFFCBD5E1U, // foldBadgeBorder
     0xFF475569U, // foldBadgeText
+    0xFF16A34AU, // gitAdd
+    0xFF2563EBU, // gitMod
+    0xFFDC2626U, // gitDel
 };
 
 const ThemeColors& GetPalette(bool is_dark) {
@@ -160,38 +169,6 @@ bool IsKeywordToken(const std::string& tok) {
         if (tok == w) return true;
     }
     return false;
-}
-
-void DrawSolidRect(OH_Drawing_Canvas* canvas, float l, float t, float r, float b, uint32_t argb) {
-    if (r <= l || b <= t) return;
-    OH_Drawing_Brush* brush = OH_Drawing_BrushCreate();
-    OH_Drawing_BrushSetColor(brush, argb);
-    OH_Drawing_CanvasAttachBrush(canvas, brush);
-    OH_Drawing_Rect* rect = OH_Drawing_RectCreate(l, t, r, b);
-    OH_Drawing_CanvasDrawRect(canvas, rect);
-    OH_Drawing_RectDestroy(rect);
-    OH_Drawing_CanvasDetachBrush(canvas);
-    OH_Drawing_BrushDestroy(brush);
-}
-
-void DrawBorderRect(
-    OH_Drawing_Canvas* canvas,
-    float l,
-    float t,
-    float r,
-    float b,
-    uint32_t argb,
-    float width_px) {
-    if (r <= l || b <= t) return;
-    OH_Drawing_Pen* pen = OH_Drawing_PenCreate();
-    OH_Drawing_PenSetColor(pen, argb);
-    OH_Drawing_PenSetWidth(pen, width_px);
-    OH_Drawing_CanvasAttachPen(canvas, pen);
-    OH_Drawing_Rect* rect = OH_Drawing_RectCreate(l, t, r, b);
-    OH_Drawing_CanvasDrawRect(canvas, rect);
-    OH_Drawing_RectDestroy(rect);
-    OH_Drawing_CanvasDetachPen(canvas);
-    OH_Drawing_PenDestroy(pen);
 }
 
 OH_Drawing_Typography* BuildCodeLineTypography(
@@ -388,12 +365,9 @@ OH_Drawing_Typography* BuildGutterLineTypography(
     return gtypo;
 }
 
-void DrawSimpleText(
-    OH_Drawing_Canvas* canvas,
+OH_Drawing_Typography* BuildSimpleTextTypography(
     OH_Drawing_FontCollection* font_col,
     const char* text,
-    double x,
-    double y,
     double font_size_px,
     uint32_t color_argb) {
     OH_Drawing_TypographyStyle* ts = OH_Drawing_CreateTypographyStyle();
@@ -410,11 +384,10 @@ void DrawSimpleText(
     OH_Drawing_TypographyHandlerPopTextStyle(h);
     OH_Drawing_Typography* typo = OH_Drawing_CreateTypography(h);
     OH_Drawing_TypographyLayout(typo, 512.0);
-    OH_Drawing_TypographyPaint(typo, canvas, x, y);
-    OH_Drawing_DestroyTypography(typo);
     OH_Drawing_DestroyTextStyle(style);
     OH_Drawing_DestroyTypographyHandler(h);
     OH_Drawing_DestroyTypographyStyle(ts);
+    return typo;
 }
 
 double MeasureExpandedPrefixWidth(
@@ -507,51 +480,16 @@ LineSliceWindow ComputeHorizontalSliceWindow(
     return w;
 }
 
-void PaintTextBoxesForCharRange(
-    OH_Drawing_Canvas* canvas,
-    OH_Drawing_Typography* typo,
-    const text::ExpandedLineMapping& mapping,
-    uint32_t window_start_col,
-    uint32_t global_start_col,
-    uint32_t global_end_col,
-    double draw_x,
-    double cur_y,
-    uint32_t fill_argb,
-    uint32_t border_argb = 0,
-    float border_width = 0.0f) {
-    if (global_end_col <= window_start_col) return;
-    uint32_t local_start = global_start_col > window_start_col ? (global_start_col - window_start_col) : 0;
-    uint32_t local_end = global_end_col - window_start_col;
-    local_start = std::min(local_start, mapping.total_raw_chars);
-    local_end = std::min(local_end, mapping.total_raw_chars);
-    if (local_end <= local_start) return;
-
-    uint32_t u16_s = text::CharColToUtf16Offset(mapping, local_start);
-    uint32_t u16_e = text::CharColToUtf16Offset(mapping, local_end);
-    if (u16_e <= u16_s) return;
-
-    OH_Drawing_TextBox* tb = OH_Drawing_TypographyGetRectsForRange(
-        typo, u16_s, u16_e, RECT_HEIGHT_STYLE_MAX, RECT_WIDTH_STYLE_TIGHT);
-    if (!tb) return;
-    size_t n_box = OH_Drawing_GetSizeOfTextBox(tb);
-    for (size_t bi = 0; bi < n_box; ++bi) {
-        float l = static_cast<float>(draw_x + OH_Drawing_GetLeftFromTextBox(tb, static_cast<int>(bi)));
-        float t = static_cast<float>(cur_y + OH_Drawing_GetTopFromTextBox(tb, static_cast<int>(bi)));
-        float r = static_cast<float>(draw_x + OH_Drawing_GetRightFromTextBox(tb, static_cast<int>(bi)));
-        float b = static_cast<float>(cur_y + OH_Drawing_GetBottomFromTextBox(tb, static_cast<int>(bi)));
-        DrawSolidRect(canvas, l, t, r, b, fill_argb);
-        if (border_argb != 0 && border_width > 0.0f) {
-            DrawBorderRect(canvas, l, t, r, b, border_argb, border_width);
-        }
-    }
-    OH_Drawing_TypographyDestroyTextBox(tb);
+CodeDisplayCanvas& ResolveCanvasForXComponent(OH_NativeXComponent* c) {
+    CodeDisplayCanvas* target = CodeDisplayCanvasManager::Instance().FindByXComponent(c);
+    return target ? *target : CodeDisplayCanvasManager::Instance().Primary();
 }
 
-void OnSurfaceCreatedThunk(OH_NativeXComponent* c, void* w) { CodeDisplayCanvas::Instance().OnSurfaceCreated(c, w); }
-void OnSurfaceChangedThunk(OH_NativeXComponent* c, void* w) { CodeDisplayCanvas::Instance().OnSurfaceChanged(c, w); }
-void OnSurfaceDestroyedThunk(OH_NativeXComponent* c, void* w) { CodeDisplayCanvas::Instance().OnSurfaceDestroyed(c, w); }
-void OnTouchEventThunk(OH_NativeXComponent* c, void* w) { CodeDisplayCanvas::Instance().OnTouchEvent(c, w); }
-void OnMouseEventThunk(OH_NativeXComponent* c, void* w) { CodeDisplayCanvas::Instance().OnMouseEvent(c, w); }
+void OnSurfaceCreatedThunk(OH_NativeXComponent* c, void* w) { ResolveCanvasForXComponent(c).OnSurfaceCreated(c, w); }
+void OnSurfaceChangedThunk(OH_NativeXComponent* c, void* w) { ResolveCanvasForXComponent(c).OnSurfaceChanged(c, w); }
+void OnSurfaceDestroyedThunk(OH_NativeXComponent* c, void* w) { ResolveCanvasForXComponent(c).OnSurfaceDestroyed(c, w); }
+void OnTouchEventThunk(OH_NativeXComponent* c, void* w) { ResolveCanvasForXComponent(c).OnTouchEvent(c, w); }
+void OnMouseEventThunk(OH_NativeXComponent* c, void* w) { ResolveCanvasForXComponent(c).OnMouseEvent(c, w); }
 void OnHoverEventThunk(OH_NativeXComponent*, bool) {}
 
 void OnVSyncFrameThunk(long long timestamp, void* data) {
@@ -594,6 +532,7 @@ std::string ViewportEvent::ToJson() const {
     if (type == "FOLD_CHANGED" || has_collapsed_ranges) {
         std::ostringstream oss;
         oss << "{\"type\":" << json::QuoteJsonString(type)
+            << ",\"paneId\":" << pane_id
             << ",\"docKey\":" << json::QuoteJsonString(doc_key)
             << ",\"collapsedRanges\":[";
         for (size_t i = 0; i < collapsed_ranges.size(); ++i) {
@@ -606,6 +545,7 @@ std::string ViewportEvent::ToJson() const {
     }
     std::ostringstream oss;
     oss << "{\"type\":" << json::QuoteJsonString(type)
+        << ",\"paneId\":" << pane_id
         << ",\"docKey\":" << json::QuoteJsonString(doc_key)
         << ",\"line\":" << line
         << ",\"col\":" << col
@@ -673,12 +613,14 @@ void CachedLineTypography::Release() {
 }
 
 CodeDisplayCanvas& CodeDisplayCanvas::Instance() {
-    static CodeDisplayCanvas inst;
-    return inst;
+    return CodeDisplayCanvasManager::Instance().Primary();
 }
 
-CodeDisplayCanvas::CodeDisplayCanvas() {
-    vsync_ = OH_NativeVSync_Create("CodeReaderVSync", 15);
+CodeDisplayCanvas::CodeDisplayCanvas(int32_t pane_id, std::string surface_id)
+    : pane_id_(pane_id), surface_id_(std::move(surface_id)) {
+    std::string vsync_name = "CodeReaderVSync" + std::to_string(pane_id_);
+    vsync_ = OH_NativeVSync_Create(vsync_name.c_str(), static_cast<unsigned int>(vsync_name.size()));
+    ApplyHighRefreshRateLocked();
     UpdateFontMetricsLocked();
     lp_thread_ = std::thread(&CodeDisplayCanvas::LongPressWorkerLoop, this);
 }
@@ -694,6 +636,10 @@ CodeDisplayCanvas::~CodeDisplayCanvas() {
     }
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        UnmapAllBuffersLocked();
+        DestroyShadowBufferLocked();
+        DestroyCachedChevronsLocked();
+        DestroyReusableDrawingPrimitivesLocked();
         typo_cache_.Clear();
         if (vsync_) {
             OH_NativeVSync_Destroy(vsync_);
@@ -702,12 +648,245 @@ CodeDisplayCanvas::~CodeDisplayCanvas() {
     }
 }
 
+void CodeDisplayCanvas::ApplyHighRefreshRateLocked() {
+    if (xcomp_) {
+        OH_NativeXComponent_ExpectedRateRange xcomp_range {60, 120, 120};
+        OH_NativeXComponent_SetExpectedFrameRateRange(xcomp_, &xcomp_range);
+    }
+    if (vsync_) {
+        using SetVSyncRangeFn = int (*)(OH_NativeVSync*, OH_NativeVSync_ExpectedRateRange*);
+        static SetVSyncRangeFn fn_set_vsync_range = reinterpret_cast<SetVSyncRangeFn>(
+            ::dlsym(RTLD_DEFAULT, "OH_NativeVSync_SetExpectedFrameRateRange"));
+        if (fn_set_vsync_range) {
+            OH_NativeVSync_ExpectedRateRange vsync_range {60, 120, 120};
+            fn_set_vsync_range(vsync_, &vsync_range);
+        }
+    }
+}
+
+bool CodeDisplayCanvas::EnsureShadowBufferLocked(uint32_t w, uint32_t h) {
+    if (w == 0 || h == 0 || w > 16384U || h > 16384U) {
+        DestroyShadowBufferLocked();
+        return false;
+    }
+    const uint32_t stride = ((w * 4U) + 63U) & ~63U;
+    const size_t total_bytes = static_cast<size_t>(stride) * static_cast<size_t>(h);
+    if (shadow_canvas_ && shadow_bitmap_ &&
+        shadow_width_ == w && shadow_height_ == h && shadow_stride_ == stride &&
+        shadow_pixels_.size() == total_bytes) {
+        return true;
+    }
+    DestroyShadowBufferLocked();
+    shadow_pixels_.assign(total_bytes, 0U);
+    OH_Drawing_Image_Info img_info {
+        .width = static_cast<int32_t>(w),
+        .height = static_cast<int32_t>(h),
+        .colorType = COLOR_FORMAT_RGBA_8888,
+        .alphaType = ALPHA_FORMAT_PREMUL
+    };
+    shadow_bitmap_ = OH_Drawing_BitmapCreateFromPixels(&img_info, shadow_pixels_.data(), stride);
+    shadow_canvas_ = OH_Drawing_CanvasCreate();
+    if (!shadow_bitmap_ || !shadow_canvas_) {
+        DestroyShadowBufferLocked();
+        return false;
+    }
+    OH_Drawing_CanvasBind(shadow_canvas_, shadow_bitmap_);
+    shadow_width_ = w;
+    shadow_height_ = h;
+    shadow_stride_ = stride;
+    last_shadow_state_.valid = false;
+    last_shadow_state_.line_y_entries.clear();
+    return true;
+}
+
+void CodeDisplayCanvas::DestroyShadowBufferLocked() {
+    if (shadow_canvas_) {
+        OH_Drawing_CanvasDestroy(shadow_canvas_);
+        shadow_canvas_ = nullptr;
+    }
+    if (shadow_bitmap_) {
+        OH_Drawing_BitmapDestroy(shadow_bitmap_);
+        shadow_bitmap_ = nullptr;
+    }
+    shadow_pixels_.clear();
+    shadow_pixels_.shrink_to_fit();
+    shadow_width_ = 0;
+    shadow_height_ = 0;
+    shadow_stride_ = 0;
+    last_shadow_state_.valid = false;
+    last_shadow_state_.line_y_entries.clear();
+}
+
+void CodeDisplayCanvas::UnmapAllBuffersLocked() {
+    for (auto& kv : mapped_buffers_) {
+        if (kv.second.ptr && kv.second.ptr != MAP_FAILED && kv.second.size > 0) {
+            ::munmap(kv.second.ptr, kv.second.size);
+        }
+    }
+    mapped_buffers_.clear();
+}
+
+void CodeDisplayCanvas::EnsureReusableDrawingPrimitivesLocked() {
+    if (!reusable_brush_) {
+        reusable_brush_ = OH_Drawing_BrushCreate();
+    }
+    if (!reusable_pen_) {
+        reusable_pen_ = OH_Drawing_PenCreate();
+    }
+    if (!reusable_rect_) {
+        reusable_rect_ = OH_Drawing_RectCreate(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+}
+
+void CodeDisplayCanvas::DestroyReusableDrawingPrimitivesLocked() {
+    if (reusable_brush_) {
+        OH_Drawing_BrushDestroy(reusable_brush_);
+        reusable_brush_ = nullptr;
+    }
+    if (reusable_pen_) {
+        OH_Drawing_PenDestroy(reusable_pen_);
+        reusable_pen_ = nullptr;
+    }
+    if (reusable_rect_) {
+        OH_Drawing_RectDestroy(reusable_rect_);
+        reusable_rect_ = nullptr;
+    }
+}
+
+void CodeDisplayCanvas::SetReusableRectLocked(float l, float t, float r, float b) {
+    EnsureReusableDrawingPrimitivesLocked();
+    OH_Drawing_RectSetLeft(reusable_rect_, l);
+    OH_Drawing_RectSetTop(reusable_rect_, t);
+    OH_Drawing_RectSetRight(reusable_rect_, r);
+    OH_Drawing_RectSetBottom(reusable_rect_, b);
+}
+
+void CodeDisplayCanvas::DrawSolidRectLocked(
+    OH_Drawing_Canvas* canvas, float l, float t, float r, float b, uint32_t argb) {
+    if (!canvas || r <= l || b <= t) return;
+    EnsureReusableDrawingPrimitivesLocked();
+    OH_Drawing_BrushSetColor(reusable_brush_, argb);
+    OH_Drawing_CanvasAttachBrush(canvas, reusable_brush_);
+    OH_Drawing_RectSetLeft(reusable_rect_, l);
+    OH_Drawing_RectSetTop(reusable_rect_, t);
+    OH_Drawing_RectSetRight(reusable_rect_, r);
+    OH_Drawing_RectSetBottom(reusable_rect_, b);
+    OH_Drawing_CanvasDrawRect(canvas, reusable_rect_);
+    OH_Drawing_CanvasDetachBrush(canvas);
+}
+
+void CodeDisplayCanvas::DrawBorderRectLocked(
+    OH_Drawing_Canvas* canvas,
+    float l,
+    float t,
+    float r,
+    float b,
+    uint32_t argb,
+    float width_px) {
+    if (!canvas || r <= l || b <= t) return;
+    EnsureReusableDrawingPrimitivesLocked();
+    OH_Drawing_PenSetColor(reusable_pen_, argb);
+    OH_Drawing_PenSetWidth(reusable_pen_, width_px);
+    OH_Drawing_CanvasAttachPen(canvas, reusable_pen_);
+    OH_Drawing_RectSetLeft(reusable_rect_, l);
+    OH_Drawing_RectSetTop(reusable_rect_, t);
+    OH_Drawing_RectSetRight(reusable_rect_, r);
+    OH_Drawing_RectSetBottom(reusable_rect_, b);
+    OH_Drawing_CanvasDrawRect(canvas, reusable_rect_);
+    OH_Drawing_CanvasDetachPen(canvas);
+}
+
+void CodeDisplayCanvas::PaintTextBoxesForCharRangeLocked(
+    OH_Drawing_Canvas* canvas,
+    OH_Drawing_Typography* typo,
+    const text::ExpandedLineMapping& mapping,
+    uint32_t window_start_col,
+    uint32_t global_start_col,
+    uint32_t global_end_col,
+    double draw_x,
+    double cur_y,
+    uint32_t fill_argb,
+    uint32_t border_argb,
+    float border_width) {
+    if (global_end_col <= window_start_col) return;
+    uint32_t local_start = global_start_col > window_start_col ? (global_start_col - window_start_col) : 0;
+    uint32_t local_end = global_end_col - window_start_col;
+    local_start = std::min(local_start, mapping.total_raw_chars);
+    local_end = std::min(local_end, mapping.total_raw_chars);
+    if (local_end <= local_start) return;
+
+    uint32_t u16_s = text::CharColToUtf16Offset(mapping, local_start);
+    uint32_t u16_e = text::CharColToUtf16Offset(mapping, local_end);
+    if (u16_e <= u16_s) return;
+
+    OH_Drawing_TextBox* tb = OH_Drawing_TypographyGetRectsForRange(
+        typo, u16_s, u16_e, RECT_HEIGHT_STYLE_MAX, RECT_WIDTH_STYLE_TIGHT);
+    if (!tb) return;
+    size_t n_box = OH_Drawing_GetSizeOfTextBox(tb);
+    for (size_t bi = 0; bi < n_box; ++bi) {
+        float l = static_cast<float>(draw_x + OH_Drawing_GetLeftFromTextBox(tb, static_cast<int>(bi)));
+        float t = static_cast<float>(cur_y + OH_Drawing_GetTopFromTextBox(tb, static_cast<int>(bi)));
+        float r = static_cast<float>(draw_x + OH_Drawing_GetRightFromTextBox(tb, static_cast<int>(bi)));
+        float b = static_cast<float>(cur_y + OH_Drawing_GetBottomFromTextBox(tb, static_cast<int>(bi)));
+        DrawSolidRectLocked(canvas, l, t, r, b, fill_argb);
+        if (border_argb != 0 && border_width > 0.0f) {
+            DrawBorderRectLocked(canvas, l, t, r, b, border_argb, border_width);
+        }
+    }
+    OH_Drawing_TypographyDestroyTextBox(tb);
+}
+
+void CodeDisplayCanvas::EnsureCachedChevronsLocked(OH_Drawing_FontCollection* font_col) {
+    if (chevron_expanded_typo_ && chevron_collapsed_typo_ &&
+        chevron_expanded_active_typo_ && chevron_collapsed_active_typo_ &&
+        fold_badge_typo_ &&
+        std::abs(cached_chevron_font_px_ - font_size_px_) < 1e-6 &&
+        cached_chevron_dark_ == is_dark_theme_) {
+        return;
+    }
+    DestroyCachedChevronsLocked();
+    const ThemeColors& pal = GetPalette(is_dark_theme_);
+    const double chev_size = font_size_px_ * 0.88;
+    chevron_expanded_typo_ = BuildSimpleTextTypography(font_col, "\xE2\x96\xBE", chev_size, pal.gutter_text);
+    chevron_collapsed_typo_ = BuildSimpleTextTypography(font_col, "\xE2\x96\xB8", chev_size, pal.active_gutter_text);
+    chevron_expanded_active_typo_ = BuildSimpleTextTypography(font_col, "\xE2\x96\xBE", chev_size, pal.active_gutter_text);
+    chevron_collapsed_active_typo_ = BuildSimpleTextTypography(font_col, "\xE2\x96\xB8", chev_size, pal.active_gutter_text);
+    fold_badge_typo_ = BuildSimpleTextTypography(font_col, "{...}", font_size_px_ * 0.82, pal.fold_badge_text);
+    cached_chevron_font_px_ = font_size_px_;
+    cached_chevron_dark_ = is_dark_theme_;
+}
+
+void CodeDisplayCanvas::DestroyCachedChevronsLocked() {
+    if (chevron_expanded_typo_) {
+        OH_Drawing_DestroyTypography(chevron_expanded_typo_);
+        chevron_expanded_typo_ = nullptr;
+    }
+    if (chevron_collapsed_typo_) {
+        OH_Drawing_DestroyTypography(chevron_collapsed_typo_);
+        chevron_collapsed_typo_ = nullptr;
+    }
+    if (chevron_expanded_active_typo_) {
+        OH_Drawing_DestroyTypography(chevron_expanded_active_typo_);
+        chevron_expanded_active_typo_ = nullptr;
+    }
+    if (chevron_collapsed_active_typo_) {
+        OH_Drawing_DestroyTypography(chevron_collapsed_active_typo_);
+        chevron_collapsed_active_typo_ = nullptr;
+    }
+    if (fold_badge_typo_) {
+        OH_Drawing_DestroyTypography(fold_badge_typo_);
+        fold_badge_typo_ = nullptr;
+    }
+    cached_chevron_font_px_ = -1.0;
+}
+
 void CodeDisplayCanvas::BindXComponent(OH_NativeXComponent* xcomp) {
     if (!xcomp) return;
     std::lock_guard<std::mutex> lock(mutex_);
     xcomp_ = xcomp;
     OH_NativeXComponent_RegisterCallback(xcomp, &g_surface_cb);
     OH_NativeXComponent_RegisterMouseEventCallback(xcomp, &g_mouse_cb);
+    ApplyHighRefreshRateLocked();
 }
 
 void CodeDisplayCanvas::SetEventCallback(std::function<void(const ViewportEvent&)> cb) {
@@ -733,11 +912,17 @@ void CodeDisplayCanvas::UpdateFontMetricsLocked() {
 }
 
 void CodeDisplayCanvas::UpdateGutterWidthLocked() {
+    const double old_chevron = chevron_reserve_px_;
+    const double old_gutter = gutter_width_px_;
     uint32_t total_lines = doc_ ? std::max<uint32_t>(1, doc_->TotalLines()) : 1;
     uint32_t digits = std::max<uint32_t>(3, static_cast<uint32_t>(std::to_string(total_lines).size()));
     chevron_reserve_px_ = std::max(22.0, 14.0 * density_px_per_vp_);
     gutter_width_px_ = std::max(44.0 * density_px_per_vp_,
                                 digits * (font_size_px_ * 0.62) + 12.0 * density_px_per_vp_ + chevron_reserve_px_);
+    if (std::abs(gutter_width_px_ - old_gutter) > 1e-6 ||
+        std::abs(chevron_reserve_px_ - old_chevron) > 1e-6) {
+        state_mutation_seq_++;
+    }
 }
 
 void CodeDisplayCanvas::ClampScrollLocked() {
@@ -822,8 +1007,8 @@ double CodeDisplayCanvas::ComputeAvailableDownScrollPxLocked(double code_viewpor
                                          : doc_->TotalLines();
     const uint32_t cur_vis = has_folds ? fold_map_.PhysicalLine0ToVisibleRow(top_line_idx_) : top_line_idx_;
     const double vp_h = static_cast<double>(height_px_);
-    const double approx_h = std::max(16.0, font_size_px_ * 1.35);
-    const double bottom_pad = std::min(vp_h * 0.15, std::max(24.0 * density_px_per_vp_, approx_h * 1.5));
+    const double approx_h = std::ceil(std::max(16.0, font_size_px_ * 1.35));
+    const double bottom_pad = std::min(vp_h * 0.20, std::max(44.0 * density_px_per_vp_, approx_h * 2.0));
     const double stop_threshold = vp_h + std::max(0.0, max_needed_px) + approx_h * 2.0;
 
     if (!soft_wrap_ && vis_count > cur_vis) {
@@ -851,7 +1036,7 @@ double CodeDisplayCanvas::ScrollVerticalWithOverflowLocked(double delta_y_px) {
     }
     const bool has_folds = (fold_map_.TotalPhysicalLines() == doc_->TotalLines() &&
                             !fold_map_.CollapsedRanges().empty());
-    const double approx_h = std::max(16.0, font_size_px_ * 1.35);
+    const double approx_h = std::ceil(std::max(16.0, font_size_px_ * 1.35));
     const double code_viewport_w = std::max(80.0, static_cast<double>(width_px_) - gutter_width_px_ - 16.0);
     uint32_t cur_vis = has_folds ? fold_map_.PhysicalLine0ToVisibleRow(top_line_idx_) : top_line_idx_;
 
@@ -1090,10 +1275,20 @@ void CodeDisplayCanvas::OnVSyncFrame(long long /*timestamp*/) {
                 keep_springing = StepSpringLocked(dt_sec);
             }
             keep_animating = keep_flinging || keep_springing;
-            if (!keep_animating || top_line_idx_ != last_emitted_top_line_) {
+            if (!keep_animating) {
                 last_emitted_top_line_ = top_line_idx_;
+                last_scroll_event_emit_ = now;
                 scroll_ev = BuildScrollStateEventLocked();
                 emit_scroll = true;
+            } else if (top_line_idx_ != last_emitted_top_line_) {
+                const double since_ms =
+                    std::chrono::duration<double, std::milli>(now - last_scroll_event_emit_).count();
+                if (since_ms >= 100.0) {
+                    last_emitted_top_line_ = top_line_idx_;
+                    last_scroll_event_emit_ = now;
+                    scroll_ev = BuildScrollStateEventLocked();
+                    emit_scroll = true;
+                }
             }
         }
         RenderFrameLocked();
@@ -1127,6 +1322,7 @@ std::string CodeDisplayCanvas::BuildStateSummaryJsonLocked(bool ok) const {
 ViewportEvent CodeDisplayCanvas::BuildScrollStateEventLocked() const {
     ViewportEvent ev;
     ev.type = "SCROLL_STATE";
+    ev.pane_id = pane_id_;
     ev.doc_key = doc_key_;
     ev.font_size_fp = font_size_fp_;
     ev.top_physical_line = top_line_idx_ + 1;
@@ -1176,7 +1372,9 @@ std::string CodeDisplayCanvas::BindDocument(
     visible_lines_.clear();
     SyncSyntaxAndFoldMapLocked();
     ClampScrollLocked();
+    state_mutation_seq_++;
     last_emitted_top_line_ = top_line_idx_;
+    last_scroll_event_emit_ = Clock::now();
     RequestVSyncLocked();
     return BuildStateSummaryJsonLocked(doc_ != nullptr);
 }
@@ -1204,6 +1402,7 @@ std::string CodeDisplayCanvas::SetConfig(
         top_line_sub_px_ = 0.0;
     }
     ClampScrollLocked();
+    state_mutation_seq_++;
     RequestVSyncLocked();
     return BuildStateSummaryJsonLocked(doc_ != nullptr);
 }
@@ -1211,9 +1410,9 @@ std::string CodeDisplayCanvas::SetConfig(
 double CodeDisplayCanvas::GetLineRowHeightLocked(uint32_t line_idx, double code_viewport_w) {
     CachedLineTypography* cached = GetOrBuildCachedLineLocked(line_idx, code_viewport_w);
     if (cached) {
-        return cached->row_height_px;
+        return std::ceil(cached->row_height_px);
     }
-    return std::max(16.0, font_size_px_ * 1.35);
+    return std::ceil(std::max(16.0, font_size_px_ * 1.35));
 }
 
 void CodeDisplayCanvas::ScrollVerticalLocked(double delta_y_px) {
@@ -1225,7 +1424,7 @@ void CodeDisplayCanvas::ScrollVerticalLocked(double delta_y_px) {
                                    : doc_->TotalLines();
     const bool has_folds = (fold_map_.TotalPhysicalLines() == doc_->TotalLines() &&
                             !fold_map_.CollapsedRanges().empty());
-    const double approx_h = std::max(16.0, font_size_px_ * 1.35);
+    const double approx_h = std::ceil(std::max(16.0, font_size_px_ * 1.35));
     double code_viewport_w = std::max(80.0, static_cast<double>(width_px_) - gutter_width_px_ - 16.0);
 
     uint32_t cur_vis = has_folds ? fold_map_.PhysicalLine0ToVisibleRow(top_line_idx_) : top_line_idx_;
@@ -1285,6 +1484,7 @@ std::string CodeDisplayCanvas::ScrollByDelta(double delta_x_px, double delta_y_p
         RequestVSyncLocked();
         if (top_line_idx_ != last_emitted_top_line_ || std::abs(delta_x_px) > 0.1 || std::abs(delta_y_px) > 0.1) {
             last_emitted_top_line_ = top_line_idx_;
+            last_scroll_event_emit_ = Clock::now();
             scroll_ev = BuildScrollStateEventLocked();
             emit_scroll = true;
         }
@@ -1326,6 +1526,7 @@ void CodeDisplayCanvas::CenterTargetLocked(uint32_t line_idx_0, uint32_t start_c
         }
     }
     ClampScrollLocked();
+    state_mutation_seq_++;
 }
 
 std::string CodeDisplayCanvas::GotoLine(uint32_t line_1based) {
@@ -1346,6 +1547,7 @@ std::string CodeDisplayCanvas::GotoLineAndCol(uint32_t line_1based, uint32_t col
         uint32_t line_0 = (line_1based > 0) ? (line_1based - 1) : 0;
         CenterTargetLocked(line_0, col_0based, col_0based);
         last_emitted_top_line_ = top_line_idx_;
+        last_scroll_event_emit_ = Clock::now();
         scroll_ev = BuildScrollStateEventLocked();
         emit_scroll = true;
         RequestVSyncLocked();
@@ -1366,6 +1568,7 @@ void CodeDisplayCanvas::ClearSelection() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (has_selection_) {
         has_selection_ = false;
+        state_mutation_seq_++;
         RequestVSyncLocked();
     }
 }
@@ -1384,11 +1587,12 @@ void CodeDisplayCanvas::CenterMatchIfCurrent(
     bool emit_scroll = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (doc_key != doc_key_ || !doc_) return;
         StopFlingLocked();
         ResetOverscrollLocked();
-        if (doc_key != doc_key_ || !doc_) return;
         CenterTargetLocked(line_idx_0based, start_char_col, end_char_col);
         last_emitted_top_line_ = top_line_idx_;
+        last_scroll_event_emit_ = Clock::now();
         scroll_ev = BuildScrollStateEventLocked();
         emit_scroll = true;
         RequestVSyncLocked();
@@ -1401,6 +1605,7 @@ void CodeDisplayCanvas::CenterMatchIfCurrent(
 void CodeDisplayCanvas::RefreshIfCurrent(const std::string& doc_key) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (doc_key == doc_key_ && doc_) {
+        state_mutation_seq_++;
         RequestVSyncLocked();
     }
 }
@@ -1410,6 +1615,7 @@ void CodeDisplayCanvas::InvalidateDocumentEpoch(uint64_t doc_epoch) {
     typo_cache_.EraseIf([doc_epoch](const LineTypoCacheKey& k) {
         return k.doc_epoch == doc_epoch;
     });
+    state_mutation_seq_++;
 }
 
 void CodeDisplayCanvas::SyncSyntaxAndFoldMapLocked() {
@@ -1472,6 +1678,7 @@ bool CodeDisplayCanvas::ToggleFoldLocked(uint32_t start_line_1based, std::vector
     collapsed_by_doc_[doc_key_] = fold_map_.CollapsedRanges();
     out_collapsed = fold_map_.CollapsedRanges();
     ClampScrollLocked();
+    state_mutation_seq_++;
     return true;
 }
 
@@ -1488,33 +1695,47 @@ std::string CodeDisplayCanvas::BuildFoldResultJsonLocked(bool ok, const std::vec
 }
 
 void CodeDisplayCanvas::UpdateBracketHighlightLocked(uint32_t line_idx_0, uint32_t char_col_0) {
+    const bool prev_has = has_bracket_highlight_;
+    const TextPos prev_primary = bracket_primary_;
+    const TextPos prev_partner = bracket_partner_;
+    const bool prev_matched = bracket_is_matched_;
+
     has_bracket_highlight_ = false;
-    if (!doc_) return;
-    auto syntax = doc_->GetParsedSyntax();
-    if (!syntax || syntax->bracket_matches.empty()) return;
+    if (doc_) {
+        auto syntax = doc_->GetParsedSyntax();
+        if (syntax && !syntax->bracket_matches.empty()) {
+            auto find_at = [&](uint32_t l, uint32_t c, uint32_t& out_c, parser::BracketMatchEntry& out_entry) -> bool {
+                auto it = syntax->bracket_matches.find(parser::PackBracketPosKey(l, c));
+                if (it != syntax->bracket_matches.end()) {
+                    out_c = c;
+                    out_entry = it->second;
+                    return true;
+                }
+                return false;
+            };
 
-    auto find_at = [&](uint32_t l, uint32_t c, uint32_t& out_c, parser::BracketMatchEntry& out_entry) -> bool {
-        auto it = syntax->bracket_matches.find(parser::PackBracketPosKey(l, c));
-        if (it != syntax->bracket_matches.end()) {
-            out_c = c;
-            out_entry = it->second;
-            return true;
+            uint32_t matched_col = 0;
+            parser::BracketMatchEntry entry;
+            bool found = find_at(line_idx_0, char_col_0, matched_col, entry);
+            if (!found && char_col_0 > 0) {
+                found = find_at(line_idx_0, char_col_0 - 1, matched_col, entry);
+            }
+            if (found) {
+                has_bracket_highlight_ = true;
+                bracket_primary_ = {line_idx_0, matched_col};
+                bracket_is_matched_ = entry.is_matched;
+                bracket_partner_ = {entry.partner_line, entry.partner_col};
+            }
         }
-        return false;
-    };
-
-    uint32_t matched_col = 0;
-    parser::BracketMatchEntry entry;
-    bool found = find_at(line_idx_0, char_col_0, matched_col, entry);
-    if (!found && char_col_0 > 0) {
-        found = find_at(line_idx_0, char_col_0 - 1, matched_col, entry);
     }
-    if (!found) return;
 
-    has_bracket_highlight_ = true;
-    bracket_primary_ = {line_idx_0, matched_col};
-    bracket_is_matched_ = entry.is_matched;
-    bracket_partner_ = {entry.partner_line, entry.partner_col};
+    if (prev_has != has_bracket_highlight_ ||
+        (has_bracket_highlight_ &&
+         (!(prev_primary == bracket_primary_) ||
+          !(prev_partner == bracket_partner_) ||
+          prev_matched != bracket_is_matched_))) {
+        state_mutation_seq_++;
+    }
 }
 
 bool CodeDisplayCanvas::TryHandleFoldChevronTapLocked(double x_px, double y_px, ViewportEvent& out_ev) {
@@ -1542,6 +1763,7 @@ bool CodeDisplayCanvas::TryHandleFoldChevronTapLocked(double x_px, double y_px, 
     RequestVSyncLocked();
     out_ev = ViewportEvent{};
     out_ev.type = "FOLD_CHANGED";
+    out_ev.pane_id = pane_id_;
     out_ev.doc_key = doc_key_;
     out_ev.has_collapsed_ranges = true;
     out_ev.collapsed_ranges = std::move(collapsed);
@@ -1553,6 +1775,7 @@ void CodeDisplayCanvas::NotifySyntaxUpdated(const std::string& doc_key) {
     if (doc_key != doc_key_ || !doc_) return;
     SyncSyntaxAndFoldMapLocked();
     ClampScrollLocked();
+    state_mutation_seq_++;
     RequestVSyncLocked();
 }
 
@@ -1564,6 +1787,7 @@ std::string CodeDisplayCanvas::ToggleFoldAtLine(const std::string& doc_key, uint
     }
     std::vector<FoldRange> collapsed;
     ToggleFoldLocked(start_line_1based, collapsed);
+    state_mutation_seq_++;
     RequestVSyncLocked();
     return BuildFoldResultJsonLocked(true, collapsed);
 }
@@ -1606,6 +1830,7 @@ std::string CodeDisplayCanvas::SetCollapsedRanges(const std::string& doc_key, co
         fold_map_.Reset(doc_->TotalLines(), parsed);
         collapsed_by_doc_[doc_key] = fold_map_.CollapsedRanges();
         ClampScrollLocked();
+        state_mutation_seq_++;
         RequestVSyncLocked();
         return BuildFoldResultJsonLocked(true, fold_map_.CollapsedRanges());
     }
@@ -1636,6 +1861,7 @@ std::string CodeDisplayCanvas::ExpandOrCollapseAll(const std::string& doc_key, b
     }
     collapsed_by_doc_[doc_key_] = fold_map_.CollapsedRanges();
     ClampScrollLocked();
+    state_mutation_seq_++;
     RequestVSyncLocked();
     return BuildFoldResultJsonLocked(true, fold_map_.CollapsedRanges());
 }
@@ -1647,6 +1873,7 @@ void CodeDisplayCanvas::ClearFoldStateForDoc(const std::string& doc_key) {
         foldable_ranges_.clear();
         fold_map_.Reset(0, {});
         has_bracket_highlight_ = false;
+        state_mutation_seq_++;
     }
 }
 
@@ -1663,6 +1890,115 @@ void CodeDisplayCanvas::ClearFoldStateByPrefix(const std::string& prefix) {
         foldable_ranges_.clear();
         fold_map_.Reset(0, {});
         has_bracket_highlight_ = false;
+        state_mutation_seq_++;
+    }
+}
+
+void CodeDisplayCanvas::SetGitGutterMarkers(const std::string& doc_key, const std::string& markers_json) {
+    std::vector<GitGutterMarker> parsed;
+    size_t i = 0;
+    while (i < markers_json.size()) {
+        size_t obj_s = markers_json.find('{', i);
+        if (obj_s == std::string::npos) break;
+        size_t obj_e = markers_json.find('}', obj_s);
+        if (obj_e == std::string::npos) break;
+        std::string obj = markers_json.substr(obj_s, obj_e - obj_s + 1);
+
+        auto extract_str = [&](const char* key, std::string& out_val) -> bool {
+            std::string pat = std::string("\"") + key + "\"";
+            size_t kpos = obj.find(pat);
+            if (kpos == std::string::npos) return false;
+            size_t cpos = obj.find(':', kpos + pat.size());
+            if (cpos == std::string::npos) return false;
+            size_t p = cpos + 1;
+            while (p < obj.size() && (obj[p] == ' ' || obj[p] == '\t' || obj[p] == '\r' || obj[p] == '\n')) p++;
+            if (p >= obj.size() || obj[p] != '"') return false;
+            p++;
+            size_t end_q = obj.find('"', p);
+            if (end_q == std::string::npos) return false;
+            out_val = obj.substr(p, end_q - p);
+            return true;
+        };
+
+        auto extract_u32 = [&](const char* key, uint32_t& out_val) -> bool {
+            std::string pat = std::string("\"") + key + "\"";
+            size_t kpos = obj.find(pat);
+            if (kpos == std::string::npos) return false;
+            size_t cpos = obj.find(':', kpos + pat.size());
+            if (cpos == std::string::npos) return false;
+            size_t p = cpos + 1;
+            while (p < obj.size() && (obj[p] == ' ' || obj[p] == '\t' || obj[p] == '\r' || obj[p] == '\n')) p++;
+            if (p >= obj.size() || obj[p] < '0' || obj[p] > '9') return false;
+            uint64_t val = 0;
+            while (p < obj.size() && obj[p] >= '0' && obj[p] <= '9') {
+                val = val * 10ULL + static_cast<uint64_t>(obj[p] - '0');
+                if (val > 0xFFFFFFFFULL) val = 0xFFFFFFFFULL;
+                p++;
+            }
+            out_val = static_cast<uint32_t>(val);
+            return true;
+        };
+
+        std::string kind_str;
+        uint32_t sl = 0;
+        uint32_t el = 0;
+        if (extract_str("kind", kind_str) && extract_u32("startLine", sl)) {
+            bool has_el = extract_u32("endLine", el);
+            if (kind_str == "ADD") {
+                if (sl >= 1) {
+                    if (!has_el || el < sl) el = sl;
+                    parsed.push_back(GitGutterMarker{GitMarkerKind::ADD, sl, el});
+                }
+            } else if (kind_str == "MOD") {
+                if (sl >= 1) {
+                    if (!has_el || el < sl) el = sl;
+                    parsed.push_back(GitGutterMarker{GitMarkerKind::MOD, sl, el});
+                }
+            } else if (kind_str == "DEL") {
+                if (!has_el) el = sl;
+                parsed.push_back(GitGutterMarker{GitMarkerKind::DEL, sl, el});
+            }
+        }
+        i = obj_e + 1;
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (parsed.empty()) {
+        git_markers_by_doc_.erase(doc_key);
+    } else {
+        git_markers_by_doc_[doc_key] = std::move(parsed);
+    }
+    if (doc_key == doc_key_) {
+        state_mutation_seq_++;
+        RequestVSyncLocked();
+    }
+}
+
+void CodeDisplayCanvas::ClearGitGutterMarkersForDoc(const std::string& doc_key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    bool erased = (git_markers_by_doc_.erase(doc_key) > 0);
+    if (erased && doc_key == doc_key_) {
+        state_mutation_seq_++;
+        RequestVSyncLocked();
+    }
+}
+
+void CodeDisplayCanvas::ClearGitGutterMarkersByPrefix(const std::string& prefix) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    bool changed_cur = false;
+    for (auto it = git_markers_by_doc_.begin(); it != git_markers_by_doc_.end();) {
+        if (prefix.empty() || it->first.rfind(prefix, 0) == 0) {
+            if (it->first == doc_key_) {
+                changed_cur = true;
+            }
+            it = git_markers_by_doc_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (changed_cur) {
+        state_mutation_seq_++;
+        RequestVSyncLocked();
     }
 }
 
@@ -1670,6 +2006,10 @@ void CodeDisplayCanvas::OnSurfaceCreated(OH_NativeXComponent* component, void* w
     std::lock_guard<std::mutex> lock(mutex_);
     xcomp_ = component;
     native_window_ = window;
+    UnmapAllBuffersLocked();
+    last_shadow_state_.valid = false;
+    last_shadow_state_.line_y_entries.clear();
+    ApplyHighRefreshRateLocked();
     OH_NativeXComponent_GetXComponentSize(component, window, &width_px_, &height_px_);
     if (native_window_ && width_px_ > 0 && height_px_ > 0) {
         auto* nw = static_cast<OHNativeWindow*>(native_window_);
@@ -1686,6 +2026,9 @@ void CodeDisplayCanvas::OnSurfaceChanged(OH_NativeXComponent* component, void* w
     std::lock_guard<std::mutex> lock(mutex_);
     xcomp_ = component;
     native_window_ = window;
+    UnmapAllBuffersLocked();
+    last_shadow_state_.valid = false;
+    last_shadow_state_.line_y_entries.clear();
     OH_NativeXComponent_GetXComponentSize(component, window, &width_px_, &height_px_);
     if (native_window_ && width_px_ > 0 && height_px_ > 0) {
         auto* nw = static_cast<OHNativeWindow*>(native_window_);
@@ -1695,14 +2038,19 @@ void CodeDisplayCanvas::OnSurfaceChanged(OH_NativeXComponent* component, void* w
     RenderFrameLocked();
 }
 
-void CodeDisplayCanvas::OnSurfaceDestroyed(OH_NativeXComponent*, void* window) {
+void CodeDisplayCanvas::OnSurfaceDestroyed(OH_NativeXComponent* component, void* window) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (window == native_window_) {
         StopFlingLocked();
         ResetOverscrollLocked();
+        UnmapAllBuffersLocked();
+        DestroyShadowBufferLocked();
         native_window_ = nullptr;
         width_px_ = 0;
         height_px_ = 0;
+        if (component && component == xcomp_) {
+            xcomp_ = nullptr;
+        }
     }
 }
 
@@ -1794,7 +2142,7 @@ CachedLineTypography* CodeDisplayCanvas::GetOrBuildCachedLineLocked(
         entry.mapping.expanded_utf8, line_spans, font_size_px_, layout_w, lite_plain, pal);
     entry.gutter_typo = BuildGutterLineTypography(
         shared_fc, line_idx + 1, font_size_px_, gutter_width_px_ - chevron_reserve_px_ - 6.0, pal.gutter_text);
-    entry.row_height_px = std::max(font_size_px_ * 1.35, OH_Drawing_TypographyGetHeight(entry.code_typo));
+    entry.row_height_px = std::ceil(std::max(font_size_px_ * 1.35, OH_Drawing_TypographyGetHeight(entry.code_typo)));
     double intrinsic_w = OH_Drawing_TypographyGetMaxIntrinsicWidth(entry.code_typo);
     double tail_est_w = (!soft_wrap_ && slice_e_byte < raw_line.size())
                             ? static_cast<double>(raw_line.size() - slice_e_byte) * font_size_px_ * 0.6
@@ -1813,6 +2161,459 @@ void CodeDisplayCanvas::RenderFrameLocked() {
     }
 
     auto t0 = Clock::now();
+    const uint32_t target_w = static_cast<uint32_t>(width_px_);
+    const uint32_t target_h = static_cast<uint32_t>(height_px_);
+    if (!EnsureShadowBufferLocked(target_w, target_h)) {
+        return;
+    }
+
+    const ThemeColors& pal = GetPalette(is_dark_theme_);
+    UpdateGutterWidthLocked();
+
+    static OH_Drawing_FontCollection* shared_fc = OH_Drawing_CreateSharedFontCollection();
+    EnsureCachedChevronsLocked(shared_fc);
+
+    struct PlannedLine {
+        uint32_t line_idx = 0;
+        int32_t top_y_px = 0;
+        int32_t row_h_px = 0;
+        uint32_t window_start_char_col = 0;
+        double window_prefix_px = 0.0;
+    };
+
+    const bool has_doc = (doc_ && doc_->TotalLines() > 0);
+    const uint64_t cur_doc_epoch = has_doc ? doc_->DocEpoch() : 0ULL;
+    const uint64_t cur_syn_epoch = has_doc ? doc_->SyntaxEpoch() : 0ULL;
+    const double code_x_base = gutter_width_px_ + 8.0;
+    const double code_viewport_w = std::max(80.0, static_cast<double>(shadow_width_) - code_x_base - 8.0);
+    const TextPos sel_min = std::min(sel_anchor_, sel_focus_);
+    const TextPos sel_max = std::max(sel_anchor_, sel_focus_);
+
+    search_nav::SearchViewportSnapshot search_snap;
+    const std::vector<GitGutterMarker>* git_markers = nullptr;
+    std::vector<PlannedLine> planned_lines;
+
+    if (has_doc) {
+        const uint32_t total_lines = doc_->TotalLines();
+        ClampScrollLocked();
+
+        search_snap = search_nav::InFileSearchManager::Instance().GetViewportSnapshot(doc_key_);
+        auto git_it = git_markers_by_doc_.find(doc_key_);
+        if (git_it != git_markers_by_doc_.end() && !git_it->second.empty()) {
+            git_markers = &git_it->second;
+        }
+
+        const int32_t vp_h_px = static_cast<int32_t>(shadow_height_);
+        const int32_t base_y_px = static_cast<int32_t>(std::llround(-top_line_sub_px_ + overscroll_y_px_));
+        const bool use_fold_map = (fold_map_.TotalPhysicalLines() == total_lines &&
+                                   !fold_map_.CollapsedRanges().empty());
+        const uint32_t vis_total = use_fold_map ? fold_map_.VisibleRowCount() : total_lines;
+        const uint32_t start_vis = use_fold_map ? fold_map_.PhysicalLine0ToVisibleRow(top_line_idx_) : top_line_idx_;
+
+        planned_lines.reserve(64);
+        int32_t cur_y = base_y_px;
+        for (uint32_t vis = start_vis; vis < vis_total && cur_y < vp_h_px; ++vis) {
+            uint32_t l = use_fold_map ? fold_map_.VisibleRowToPhysicalLine0(vis) : vis;
+            CachedLineTypography* cached = GetOrBuildCachedLineLocked(l, code_viewport_w);
+            if (!cached || !cached->code_typo) {
+                break;
+            }
+            const int32_t row_h_px = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(cached->row_height_px)));
+            if (cur_y + row_h_px <= 0) {
+                cur_y += row_h_px;
+                continue;
+            }
+            planned_lines.push_back(PlannedLine{
+                l, cur_y, row_h_px, cached->window_start_char_col, cached->window_prefix_px
+            });
+            cur_y += row_h_px;
+        }
+    }
+
+    auto paint_planned_line = [&](const PlannedLine& pl) {
+        CachedLineTypography* cached = GetOrBuildCachedLineLocked(pl.line_idx, code_viewport_w);
+        if (!cached || !cached->code_typo) {
+            return;
+        }
+        const uint32_t l = pl.line_idx;
+        const double cur_y_d = static_cast<double>(pl.top_y_px);
+        const float top_f = static_cast<float>(pl.top_y_px);
+        const float bot_f = static_cast<float>(pl.top_y_px + pl.row_h_px);
+        const bool is_active = (static_cast<int32_t>(l) == active_line_idx_);
+        const bool is_foldable = (FindFoldableRangeLocked(l + 1) != nullptr);
+        const bool is_collapsed = is_foldable && fold_map_.IsFoldCollapsed1Based(l + 1);
+
+        // Layer 1: Active physical line background bar (across gutter + code area)
+        if (is_active) {
+            DrawSolidRectLocked(shadow_canvas_, 0.0f, top_f,
+                                static_cast<float>(shadow_width_), bot_f, pal.active_line);
+            DrawSolidRectLocked(shadow_canvas_, static_cast<float>(gutter_width_px_ - 1.0), top_f,
+                                static_cast<float>(gutter_width_px_), bot_f, pal.border);
+        }
+
+        // Gutter physical line number printed ONCE at top (soft-wrap continuation rows stay blank!)
+        if (is_active) {
+            OH_Drawing_Typography* active_g = BuildGutterLineTypography(
+                shared_fc, l + 1, font_size_px_, gutter_width_px_ - chevron_reserve_px_ - 6.0, pal.active_gutter_text);
+            OH_Drawing_TypographyPaint(active_g, shadow_canvas_, 4.0, cur_y_d);
+            OH_Drawing_DestroyTypography(active_g);
+        } else if (cached->gutter_typo) {
+            OH_Drawing_TypographyPaint(cached->gutter_typo, shadow_canvas_, 4.0, cur_y_d);
+        }
+
+        // Cached fold chevron (▾ expanded / ▸ collapsed) on the right side of the gutter
+        if (is_foldable) {
+            const double chev_x = gutter_width_px_ - chevron_reserve_px_ + 2.0;
+            OH_Drawing_Typography* chev_typo = is_collapsed
+                ? (is_active ? chevron_collapsed_active_typo_ : chevron_collapsed_typo_)
+                : (is_active ? chevron_expanded_active_typo_ : chevron_expanded_typo_);
+            if (chev_typo) {
+                OH_Drawing_TypographyPaint(chev_typo, shadow_canvas_, chev_x, cur_y_d);
+            }
+        }
+
+        // Git gutter change markers along right edge of gutter
+        if (git_markers) {
+            const uint32_t line1 = l + 1;
+            const float bar_w = std::max(3.0f, static_cast<float>(density_px_per_vp_));
+            const float bar_r = static_cast<float>(gutter_width_px_ - 1.0);
+            const float bar_l = std::max(0.0f, bar_r - bar_w);
+            const float del_h = std::max(3.0f, static_cast<float>(density_px_per_vp_ * 1.2));
+            const float del_l = std::max(0.0f, bar_l - bar_w);
+
+            bool has_add = false;
+            bool has_mod = false;
+            bool has_del_top = false;
+            bool has_del_bottom = false;
+            for (const auto& gm : *git_markers) {
+                if (gm.kind == GitMarkerKind::ADD) {
+                    if (gm.start_line <= line1 && line1 <= gm.end_line) {
+                        has_add = true;
+                    }
+                } else if (gm.kind == GitMarkerKind::MOD) {
+                    if (gm.start_line <= line1 && line1 <= gm.end_line) {
+                        has_mod = true;
+                    }
+                } else if (gm.kind == GitMarkerKind::DEL) {
+                    if (gm.start_line == 0 && line1 == 1) {
+                        has_del_top = true;
+                    } else if (gm.start_line == line1) {
+                        has_del_bottom = true;
+                    }
+                }
+            }
+            if (has_mod) {
+                DrawSolidRectLocked(shadow_canvas_, bar_l, top_f, bar_r, bot_f, pal.git_mod);
+            } else if (has_add) {
+                DrawSolidRectLocked(shadow_canvas_, bar_l, top_f, bar_r, bot_f, pal.git_add);
+            }
+            if (has_del_top) {
+                DrawSolidRectLocked(shadow_canvas_, del_l, top_f, bar_r, top_f + del_h, pal.git_del);
+            }
+            if (has_del_bottom) {
+                const float y_del = bot_f - del_h;
+                DrawSolidRectLocked(shadow_canvas_, del_l, y_del, bar_r, bot_f, pal.git_del);
+            }
+        }
+
+        // Clip code region to the right of fixed gutter
+        OH_Drawing_CanvasSave(shadow_canvas_);
+        SetReusableRectLocked(
+            static_cast<float>(gutter_width_px_),
+            std::max(0.0f, top_f),
+            static_cast<float>(shadow_width_),
+            bot_f);
+        OH_Drawing_CanvasClipRect(shadow_canvas_, reusable_rect_, INTERSECT, false);
+
+        const double draw_x =
+            code_x_base - (soft_wrap_ ? 0.0 : scroll_x_px_) + overscroll_x_px_ + cached->window_prefix_px;
+
+        // Layer 2: Same-token occurrences on visible line (whole-identifier boundary check)
+        if (!highlighted_token_.empty()) {
+            const std::string& exp_str = cached->mapping.expanded_utf8;
+            if (exp_str.size() >= highlighted_token_.size()) {
+                size_t sp = 0;
+                while ((sp = exp_str.find(highlighted_token_, sp)) != std::string::npos) {
+                    size_t ep = sp + highlighted_token_.size();
+                    bool left_ok = (sp == 0 || !text::IsIdentifierByte(static_cast<uint8_t>(exp_str[sp - 1])));
+                    bool right_ok = (ep == exp_str.size() || !text::IsIdentifierByte(static_cast<uint8_t>(exp_str[ep])));
+                    if (left_ok && right_ok) {
+                        size_t u16_s = 0;
+                        for (size_t k = 0; k < sp;) {
+                            uint8_t b = static_cast<uint8_t>(exp_str[k]);
+                            if ((b & 0x80) == 0) { k += 1; u16_s += 1; }
+                            else if ((b & 0xE0) == 0xC0) { k += 2; u16_s += 1; }
+                            else if ((b & 0xF0) == 0xE0) { k += 3; u16_s += 1; }
+                            else if ((b & 0xF8) == 0xF0) { k += 4; u16_s += 2; }
+                            else { k += 1; u16_s += 1; }
+                        }
+                        size_t u16_e = u16_s;
+                        for (size_t k = sp; k < ep;) {
+                            uint8_t b = static_cast<uint8_t>(exp_str[k]);
+                            if ((b & 0x80) == 0) { k += 1; u16_e += 1; }
+                            else if ((b & 0xE0) == 0xC0) { k += 2; u16_e += 1; }
+                            else if ((b & 0xF0) == 0xE0) { k += 3; u16_e += 1; }
+                            else if ((b & 0xF8) == 0xF0) { k += 4; u16_e += 2; }
+                            else { k += 1; u16_e += 1; }
+                        }
+                        OH_Drawing_TextBox* tb = OH_Drawing_TypographyGetRectsForRange(
+                            cached->code_typo, u16_s, u16_e, RECT_HEIGHT_STYLE_MAX, RECT_WIDTH_STYLE_TIGHT);
+                        if (tb) {
+                            size_t n_box = OH_Drawing_GetSizeOfTextBox(tb);
+                            for (size_t bi = 0; bi < n_box; ++bi) {
+                                DrawSolidRectLocked(shadow_canvas_,
+                                    static_cast<float>(draw_x + OH_Drawing_GetLeftFromTextBox(tb, static_cast<int>(bi))),
+                                    static_cast<float>(cur_y_d + OH_Drawing_GetTopFromTextBox(tb, static_cast<int>(bi))),
+                                    static_cast<float>(draw_x + OH_Drawing_GetRightFromTextBox(tb, static_cast<int>(bi))),
+                                    static_cast<float>(cur_y_d + OH_Drawing_GetBottomFromTextBox(tb, static_cast<int>(bi))),
+                                    pal.same_token);
+                            }
+                            OH_Drawing_TypographyDestroyTextBox(tb);
+                        }
+                    }
+                    sp = ep;
+                }
+            }
+        }
+
+        // Layer 3 & 4: In-file search all matches + current focused match (O(1) lookup)
+        if (search_snap.index) {
+            auto span_it = search_snap.index->line_match_span_index.find(l);
+            if (span_it != search_snap.index->line_match_span_index.end()) {
+                uint32_t first_idx = span_it->second.first;
+                uint32_t count = span_it->second.second;
+                for (uint32_t mi = 0; mi < count; ++mi) {
+                    uint32_t global_idx = first_idx + mi;
+                    if (global_idx >= search_snap.index->matches.size()) break;
+                    const auto& m = search_snap.index->matches[global_idx];
+                    bool is_current = (static_cast<int32_t>(global_idx) == search_snap.active_index);
+                    if (is_current) {
+                        PaintTextBoxesForCharRangeLocked(
+                            shadow_canvas_, cached->code_typo, cached->mapping,
+                            cached->window_start_char_col,
+                            m.start_char_col, m.end_char_col,
+                            draw_x, cur_y_d,
+                            pal.search_current_fill,
+                            pal.search_current_border,
+                            1.5f);
+                    } else {
+                        PaintTextBoxesForCharRangeLocked(
+                            shadow_canvas_, cached->code_typo, cached->mapping,
+                            cached->window_start_char_col,
+                            m.start_char_col, m.end_char_col,
+                            draw_x, cur_y_d,
+                            pal.search_all);
+                    }
+                }
+            }
+        }
+
+        // Layer 5: Cross-line character selection
+        if (has_selection_ && l >= sel_min.line_idx && l <= sel_max.line_idx) {
+            uint32_t cs = (l == sel_min.line_idx) ? sel_min.char_col : 0;
+            uint32_t ce = (l == sel_max.line_idx) ? sel_max.char_col : UINT32_MAX;
+            PaintTextBoxesForCharRangeLocked(
+                shadow_canvas_, cached->code_typo, cached->mapping,
+                cached->window_start_char_col,
+                cs, ce,
+                draw_x, cur_y_d,
+                pal.selection);
+        }
+
+        // Layer 6: Paired or unclosed bracket match highlight box
+        if (has_bracket_highlight_) {
+            uint32_t fill_c = bracket_is_matched_ ? pal.bracket_match_fill : pal.bracket_err_fill;
+            uint32_t border_c = bracket_is_matched_ ? pal.bracket_match_border : pal.bracket_err_border;
+            float bw = bracket_is_matched_ ? 1.5f : 2.0f;
+            if (l == bracket_primary_.line_idx) {
+                PaintTextBoxesForCharRangeLocked(
+                    shadow_canvas_, cached->code_typo, cached->mapping,
+                    cached->window_start_char_col,
+                    bracket_primary_.char_col, bracket_primary_.char_col + 1,
+                    draw_x, cur_y_d, fill_c, border_c, bw);
+            }
+            if (bracket_is_matched_ && l == bracket_partner_.line_idx &&
+                !(bracket_partner_ == bracket_primary_)) {
+                PaintTextBoxesForCharRangeLocked(
+                    shadow_canvas_, cached->code_typo, cached->mapping,
+                    cached->window_start_char_col,
+                    bracket_partner_.char_col, bracket_partner_.char_col + 1,
+                    draw_x, cur_y_d, fill_c, border_c, bw);
+            }
+        }
+
+        OH_Drawing_TypographyPaint(cached->code_typo, shadow_canvas_, draw_x, cur_y_d);
+
+        // Collapsed {...} badge pill immediately after collapsed start_line text
+        if (is_collapsed) {
+            double text_w = OH_Drawing_TypographyGetMaxIntrinsicWidth(cached->code_typo);
+            float pill_x = static_cast<float>(draw_x + text_w + 10.0);
+            float pill_y = top_f + 2.0f;
+            float pill_w = static_cast<float>(font_size_px_ * 3.2);
+            float pill_h = static_cast<float>(std::max(14.0, font_size_px_ * 1.15));
+            DrawSolidRectLocked(shadow_canvas_, pill_x, pill_y, pill_x + pill_w, pill_y + pill_h, pal.fold_badge_fill);
+            DrawBorderRectLocked(shadow_canvas_, pill_x, pill_y, pill_x + pill_w, pill_y + pill_h, pal.fold_badge_border, 1.0f);
+            if (fold_badge_typo_) {
+                OH_Drawing_TypographyPaint(fold_badge_typo_, shadow_canvas_, pill_x + 4.0, cur_y_d + 1.0);
+            }
+        }
+
+        OH_Drawing_CanvasRestore(shadow_canvas_);
+    };
+
+    const void* cur_search_ptr = search_snap.index ? static_cast<const void*>(search_snap.index.get()) : nullptr;
+    const int32_t cur_search_active = search_snap.active_index;
+
+    // Plan A Pillar 2: Try integer-snapped incremental vertical scroll pixel reuse
+    bool did_incremental = false;
+    if (last_shadow_state_.valid &&
+        last_shadow_state_.doc_epoch == cur_doc_epoch &&
+        last_shadow_state_.syntax_epoch == cur_syn_epoch &&
+        last_shadow_state_.state_mutation_seq == state_mutation_seq_ &&
+        last_shadow_state_.width == shadow_width_ &&
+        last_shadow_state_.height == shadow_height_ &&
+        last_shadow_state_.gutter_width_px == gutter_width_px_ &&
+        last_shadow_state_.scroll_x_px == scroll_x_px_ &&
+        last_shadow_state_.overscroll_x_px == overscroll_x_px_ &&
+        last_shadow_state_.font_size_px == font_size_px_ &&
+        last_shadow_state_.is_dark_theme == is_dark_theme_ &&
+        last_shadow_state_.soft_wrap == soft_wrap_ &&
+        last_shadow_state_.search_index_ptr == cur_search_ptr &&
+        last_shadow_state_.search_active_index == cur_search_active &&
+        !last_shadow_state_.line_y_entries.empty() &&
+        !planned_lines.empty()) {
+        bool found_shared = false;
+        bool shift_consistent = true;
+        int32_t shift_y = 0;
+        size_t pi = 0;
+        size_t ni = 0;
+        const auto& prev_entries = last_shadow_state_.line_y_entries;
+        while (pi < prev_entries.size() && ni < planned_lines.size()) {
+            if (prev_entries[pi].first < planned_lines[ni].line_idx) {
+                ++pi;
+            } else if (prev_entries[pi].first > planned_lines[ni].line_idx) {
+                ++ni;
+            } else {
+                const int32_t delta = planned_lines[ni].top_y_px - prev_entries[pi].second;
+                if (!found_shared) {
+                    shift_y = delta;
+                    found_shared = true;
+                } else if (delta != shift_y) {
+                    shift_consistent = false;
+                    break;
+                }
+                ++pi;
+                ++ni;
+            }
+        }
+
+        if (found_shared && shift_consistent && std::abs(shift_y) < static_cast<int32_t>(shadow_height_)) {
+            did_incremental = true;
+            if (shift_y != 0) {
+                const uint32_t h_px = shadow_height_;
+                const size_t stride = static_cast<size_t>(shadow_stride_);
+                int32_t dirty_top = 0;
+                int32_t dirty_bottom = 0;
+                if (shift_y < 0) {
+                    const uint32_t d = static_cast<uint32_t>(-shift_y);
+                    const uint32_t keep_rows = h_px - d;
+                    std::memmove(
+                        shadow_pixels_.data(),
+                        shadow_pixels_.data() + static_cast<size_t>(d) * stride,
+                        static_cast<size_t>(keep_rows) * stride);
+                    dirty_top = static_cast<int32_t>(keep_rows);
+                    dirty_bottom = static_cast<int32_t>(h_px);
+                } else {
+                    const uint32_t d = static_cast<uint32_t>(shift_y);
+                    const uint32_t keep_rows = h_px - d;
+                    std::memmove(
+                        shadow_pixels_.data() + static_cast<size_t>(d) * stride,
+                        shadow_pixels_.data(),
+                        static_cast<size_t>(keep_rows) * stride);
+                    dirty_top = 0;
+                    dirty_bottom = static_cast<int32_t>(d);
+                }
+
+                OH_Drawing_CanvasSave(shadow_canvas_);
+                SetReusableRectLocked(
+                    0.0f,
+                    static_cast<float>(dirty_top),
+                    static_cast<float>(shadow_width_),
+                    static_cast<float>(dirty_bottom));
+                OH_Drawing_CanvasClipRect(shadow_canvas_, reusable_rect_, INTERSECT, false);
+
+                // Fill ONLY dirty strip background, gutter, and 1px divider
+                DrawSolidRectLocked(shadow_canvas_,
+                                    0.0f, static_cast<float>(dirty_top),
+                                    static_cast<float>(shadow_width_), static_cast<float>(dirty_bottom),
+                                    pal.canvas);
+                DrawSolidRectLocked(shadow_canvas_,
+                                    0.0f, static_cast<float>(dirty_top),
+                                    static_cast<float>(gutter_width_px_), static_cast<float>(dirty_bottom),
+                                    pal.gutter);
+                DrawSolidRectLocked(shadow_canvas_,
+                                    static_cast<float>(gutter_width_px_ - 1.0), static_cast<float>(dirty_top),
+                                    static_cast<float>(gutter_width_px_), static_cast<float>(dirty_bottom),
+                                    pal.border);
+
+                // Paint ONLY lines intersecting [dirty_top, dirty_bottom]
+                for (const auto& pl : planned_lines) {
+                    if (pl.top_y_px + pl.row_h_px <= dirty_top || pl.top_y_px >= dirty_bottom) {
+                        continue;
+                    }
+                    paint_planned_line(pl);
+                }
+
+                OH_Drawing_CanvasRestore(shadow_canvas_);
+            }
+            // If shift_y == 0: skip all shadow painting; shadow_pixels_ already holds the exact frame.
+        }
+    }
+
+    if (!did_incremental) {
+        // Full shadow canvas paint in cacheable CPU RAM
+        OH_Drawing_CanvasClear(shadow_canvas_, pal.canvas);
+        DrawSolidRectLocked(shadow_canvas_, 0.0f, 0.0f,
+                            static_cast<float>(gutter_width_px_), static_cast<float>(shadow_height_), pal.gutter);
+        DrawSolidRectLocked(shadow_canvas_, static_cast<float>(gutter_width_px_ - 1.0), 0.0f,
+                            static_cast<float>(gutter_width_px_), static_cast<float>(shadow_height_), pal.border);
+        for (const auto& pl : planned_lines) {
+            paint_planned_line(pl);
+        }
+    }
+
+    // Update visible_lines_ and last_shadow_state_ with exact integer-snapped coordinates
+    visible_lines_.clear();
+    visible_lines_.reserve(planned_lines.size());
+    last_shadow_state_.line_y_entries.clear();
+    last_shadow_state_.line_y_entries.reserve(planned_lines.size());
+    for (const auto& pl : planned_lines) {
+        visible_lines_.push_back(VisibleLineEntry{
+            pl.line_idx,
+            static_cast<double>(pl.top_y_px),
+            static_cast<double>(pl.row_h_px),
+            pl.window_start_char_col,
+            pl.window_prefix_px
+        });
+        last_shadow_state_.line_y_entries.emplace_back(pl.line_idx, pl.top_y_px);
+    }
+
+    last_shadow_state_.valid = has_doc && !planned_lines.empty();
+    last_shadow_state_.doc_epoch = cur_doc_epoch;
+    last_shadow_state_.syntax_epoch = cur_syn_epoch;
+    last_shadow_state_.state_mutation_seq = state_mutation_seq_;
+    last_shadow_state_.width = shadow_width_;
+    last_shadow_state_.height = shadow_height_;
+    last_shadow_state_.gutter_width_px = gutter_width_px_;
+    last_shadow_state_.scroll_x_px = scroll_x_px_;
+    last_shadow_state_.overscroll_x_px = overscroll_x_px_;
+    last_shadow_state_.font_size_px = font_size_px_;
+    last_shadow_state_.is_dark_theme = is_dark_theme_;
+    last_shadow_state_.soft_wrap = soft_wrap_;
+    last_shadow_state_.search_index_ptr = cur_search_ptr;
+    last_shadow_state_.search_active_index = cur_search_active;
+
+    // Plan A Pillar 3: Persistent mmap cache + write-only sequential memcpy -> DMA framebuffer
     auto* nw = static_cast<OHNativeWindow*>(native_window_);
     OHNativeWindowBuffer* nw_buf = nullptr;
     int fence_fd = -1;
@@ -1826,252 +2627,61 @@ void CodeDisplayCanvas::RenderFrameLocked() {
     }
 
     BufferHandle* bh = OH_NativeWindow_GetBufferHandleFromNative(nw_buf);
-    if (!bh || bh->fd < 0 || bh->size <= 0 || bh->stride <= 0) {
+    if (!bh || bh->fd < 0 || bh->size <= 0 || bh->stride <= 0 || bh->width <= 0 || bh->height <= 0) {
         OH_NativeWindow_NativeWindowAbortBuffer(nw, nw_buf);
         return;
     }
 
-    void* pixels = ::mmap(bh->virAddr, static_cast<size_t>(bh->size), PROT_READ | PROT_WRITE, MAP_SHARED, bh->fd, 0);
-    if (pixels == MAP_FAILED || !pixels) {
-        OH_NativeWindow_NativeWindowAbortBuffer(nw, nw_buf);
-        return;
+    const size_t bh_size = static_cast<size_t>(bh->size);
+    void* mapped_ptr = nullptr;
+    auto map_it = mapped_buffers_.find(nw_buf);
+    if (map_it != mapped_buffers_.end() &&
+        map_it->second.ptr && map_it->second.ptr != MAP_FAILED &&
+        map_it->second.fd == bh->fd &&
+        map_it->second.size == bh_size &&
+        map_it->second.stride == bh->stride) {
+        mapped_ptr = map_it->second.ptr;
+    } else {
+        if (map_it != mapped_buffers_.end()) {
+            if (map_it->second.ptr && map_it->second.ptr != MAP_FAILED && map_it->second.size > 0) {
+                ::munmap(map_it->second.ptr, map_it->second.size);
+            }
+            mapped_buffers_.erase(map_it);
+        } else if (mapped_buffers_.size() >= 16) {
+            UnmapAllBuffersLocked();
+        }
+        void* ptr = ::mmap(nullptr, bh_size, PROT_WRITE, MAP_SHARED, bh->fd, 0);
+        if (ptr == MAP_FAILED || !ptr) {
+            ptr = ::mmap(nullptr, bh_size, PROT_READ | PROT_WRITE, MAP_SHARED, bh->fd, 0);
+        }
+        if (ptr == MAP_FAILED || !ptr) {
+            OH_NativeWindow_NativeWindowAbortBuffer(nw, nw_buf);
+            return;
+        }
+        mapped_buffers_[nw_buf] = MappedBufferEntry{ptr, bh_size, bh->fd, bh->stride};
+        mapped_ptr = ptr;
     }
 
-    OH_Drawing_Image_Info img_info {
-        .width = bh->width,
-        .height = bh->height,
-        .colorType = COLOR_FORMAT_RGBA_8888,
-        .alphaType = ALPHA_FORMAT_PREMUL
-    };
-    OH_Drawing_Bitmap* bitmap = OH_Drawing_BitmapCreateFromPixels(&img_info, pixels, static_cast<uint32_t>(bh->stride));
-    OH_Drawing_Canvas* canvas = OH_Drawing_CanvasCreate();
-    OH_Drawing_CanvasBind(canvas, bitmap);
-
-    const ThemeColors& pal = GetPalette(is_dark_theme_);
-    UpdateGutterWidthLocked();
-
-    // Clear background & draw fixed left gutter + 1px divider border
-    OH_Drawing_CanvasClear(canvas, pal.canvas);
-    DrawSolidRect(canvas, 0.0f, 0.0f, static_cast<float>(gutter_width_px_), static_cast<float>(bh->height), pal.gutter);
-    DrawSolidRect(canvas, static_cast<float>(gutter_width_px_ - 1.0), 0.0f,
-                  static_cast<float>(gutter_width_px_), static_cast<float>(bh->height), pal.border);
-
-    visible_lines_.clear();
-    if (doc_ && doc_->TotalLines() > 0) {
-        const uint32_t total_lines = doc_->TotalLines();
-        ClampScrollLocked();
-
-        double code_x_base = gutter_width_px_ + 8.0;
-        double code_viewport_w = std::max(80.0, static_cast<double>(bh->width) - code_x_base - 8.0);
-        TextPos sel_min = std::min(sel_anchor_, sel_focus_);
-        TextPos sel_max = std::max(sel_anchor_, sel_focus_);
-
-        search_nav::SearchViewportSnapshot search_snap =
-            search_nav::InFileSearchManager::Instance().GetViewportSnapshot(doc_key_);
-        static OH_Drawing_FontCollection* shared_fc = OH_Drawing_CreateSharedFontCollection();
-
-        double cur_y = -top_line_sub_px_ + overscroll_y_px_;
-        const bool use_fold_map = (fold_map_.TotalPhysicalLines() == total_lines &&
-                                   !fold_map_.CollapsedRanges().empty());
-        const uint32_t vis_total = use_fold_map ? fold_map_.VisibleRowCount() : total_lines;
-        const uint32_t start_vis = use_fold_map ? fold_map_.PhysicalLine0ToVisibleRow(top_line_idx_) : top_line_idx_;
-
-        for (uint32_t vis = start_vis; vis < vis_total && cur_y < static_cast<double>(bh->height); ++vis) {
-            uint32_t l = use_fold_map ? fold_map_.VisibleRowToPhysicalLine0(vis) : vis;
-            CachedLineTypography* cached = GetOrBuildCachedLineLocked(l, code_viewport_w);
-            if (!cached || !cached->code_typo) {
+    const size_t full_shadow_bytes = static_cast<size_t>(shadow_height_) * static_cast<size_t>(shadow_stride_);
+    if (static_cast<uint32_t>(bh->stride) == shadow_stride_ &&
+        bh->height == static_cast<int32_t>(shadow_height_) &&
+        full_shadow_bytes <= bh_size) {
+        std::memcpy(mapped_ptr, shadow_pixels_.data(), full_shadow_bytes);
+    } else {
+        const uint32_t copy_rows = std::min<uint32_t>(shadow_height_, static_cast<uint32_t>(bh->height));
+        const uint32_t row_bytes = std::min<uint32_t>(shadow_stride_, static_cast<uint32_t>(bh->stride));
+        auto* dst_base = static_cast<uint8_t*>(mapped_ptr);
+        const uint8_t* src_base = shadow_pixels_.data();
+        for (uint32_t row = 0; row < copy_rows; ++row) {
+            const size_t dst_off = static_cast<size_t>(row) * static_cast<size_t>(bh->stride);
+            if (dst_off + row_bytes > bh_size) {
                 break;
             }
-            const double row_h = cached->row_height_px;
-            if (cur_y + row_h <= 0.0) {
-                cur_y += row_h;
-                continue;
-            }
-            const bool is_active = (static_cast<int32_t>(l) == active_line_idx_);
-            const bool is_foldable = (FindFoldableRangeLocked(l + 1) != nullptr);
-            const bool is_collapsed = is_foldable && fold_map_.IsFoldCollapsed1Based(l + 1);
-
-            // Layer 1: Active physical line background bar (across gutter + code area)
-            if (is_active) {
-                DrawSolidRect(canvas, 0.0f, static_cast<float>(cur_y),
-                              static_cast<float>(bh->width), static_cast<float>(cur_y + row_h), pal.active_line);
-                DrawSolidRect(canvas, 0.0f, static_cast<float>(cur_y),
-                              static_cast<float>(gutter_width_px_), static_cast<float>(cur_y + row_h), pal.active_line);
-                DrawSolidRect(canvas, static_cast<float>(gutter_width_px_ - 1.0), static_cast<float>(cur_y),
-                              static_cast<float>(gutter_width_px_), static_cast<float>(cur_y + row_h), pal.border);
-            }
-
-            // Gutter physical line number printed ONCE at top (soft-wrap continuation rows stay blank!)
-            if (is_active) {
-                OH_Drawing_Typography* active_g = BuildGutterLineTypography(
-                    shared_fc, l + 1, font_size_px_, gutter_width_px_ - chevron_reserve_px_ - 6.0, pal.active_gutter_text);
-                OH_Drawing_TypographyPaint(active_g, canvas, 4.0, cur_y);
-                OH_Drawing_DestroyTypography(active_g);
-            } else if (cached->gutter_typo) {
-                OH_Drawing_TypographyPaint(cached->gutter_typo, canvas, 4.0, cur_y);
-            }
-
-            // Fold chevron (▾ expanded / ▸ collapsed) on the right side of the gutter
-            if (is_foldable) {
-                double chev_x = gutter_width_px_ - chevron_reserve_px_ + 2.0;
-                const char* chev_glyph = is_collapsed ? "\xE2\x96\xB8" : "\xE2\x96\xBE"; // ▸ or ▾
-                uint32_t chev_color = is_collapsed ? pal.active_gutter_text : pal.gutter_text;
-                DrawSimpleText(canvas, shared_fc, chev_glyph, chev_x, cur_y, font_size_px_ * 0.88, chev_color);
-            }
-
-            // Clip code region to the right of fixed gutter
-            OH_Drawing_CanvasSave(canvas);
-            OH_Drawing_Rect* clip = OH_Drawing_RectCreate(
-                static_cast<float>(gutter_width_px_), static_cast<float>(std::max(0.0, cur_y)),
-                static_cast<float>(bh->width), static_cast<float>(cur_y + row_h));
-            OH_Drawing_CanvasClipRect(canvas, clip, INTERSECT, false);
-            OH_Drawing_RectDestroy(clip);
-
-            double draw_x = code_x_base - (soft_wrap_ ? 0.0 : scroll_x_px_) + overscroll_x_px_ + cached->window_prefix_px;
-
-            // Layer 2: Same-token occurrences on visible line (whole-identifier boundary check)
-            if (!highlighted_token_.empty()) {
-                const std::string& exp_str = cached->mapping.expanded_utf8;
-                if (exp_str.size() >= highlighted_token_.size()) {
-                    size_t sp = 0;
-                    while ((sp = exp_str.find(highlighted_token_, sp)) != std::string::npos) {
-                        size_t ep = sp + highlighted_token_.size();
-                        bool left_ok = (sp == 0 || !text::IsIdentifierByte(static_cast<uint8_t>(exp_str[sp - 1])));
-                        bool right_ok = (ep == exp_str.size() || !text::IsIdentifierByte(static_cast<uint8_t>(exp_str[ep])));
-                        if (left_ok && right_ok) {
-                            // Convert expanded UTF-8 byte offsets -> raw char cols via raw string or direct search
-                            // Since highlighted_token_ has no tabs, map expanded bytes to UTF-16 directly:
-                            size_t u16_s = 0;
-                            for (size_t k = 0; k < sp;) {
-                                uint8_t b = static_cast<uint8_t>(exp_str[k]);
-                                if ((b & 0x80) == 0) { k += 1; u16_s += 1; }
-                                else if ((b & 0xE0) == 0xC0) { k += 2; u16_s += 1; }
-                                else if ((b & 0xF0) == 0xE0) { k += 3; u16_s += 1; }
-                                else if ((b & 0xF8) == 0xF0) { k += 4; u16_s += 2; }
-                                else { k += 1; u16_s += 1; }
-                            }
-                            size_t u16_e = u16_s;
-                            for (size_t k = sp; k < ep;) {
-                                uint8_t b = static_cast<uint8_t>(exp_str[k]);
-                                if ((b & 0x80) == 0) { k += 1; u16_e += 1; }
-                                else if ((b & 0xE0) == 0xC0) { k += 2; u16_e += 1; }
-                                else if ((b & 0xF0) == 0xE0) { k += 3; u16_e += 1; }
-                                else if ((b & 0xF8) == 0xF0) { k += 4; u16_e += 2; }
-                                else { k += 1; u16_e += 1; }
-                            }
-                            OH_Drawing_TextBox* tb = OH_Drawing_TypographyGetRectsForRange(
-                                cached->code_typo, u16_s, u16_e, RECT_HEIGHT_STYLE_MAX, RECT_WIDTH_STYLE_TIGHT);
-                            if (tb) {
-                                size_t n_box = OH_Drawing_GetSizeOfTextBox(tb);
-                                for (size_t bi = 0; bi < n_box; ++bi) {
-                                    DrawSolidRect(canvas,
-                                        static_cast<float>(draw_x + OH_Drawing_GetLeftFromTextBox(tb, static_cast<int>(bi))),
-                                        static_cast<float>(cur_y + OH_Drawing_GetTopFromTextBox(tb, static_cast<int>(bi))),
-                                        static_cast<float>(draw_x + OH_Drawing_GetRightFromTextBox(tb, static_cast<int>(bi))),
-                                        static_cast<float>(cur_y + OH_Drawing_GetBottomFromTextBox(tb, static_cast<int>(bi))),
-                                        pal.same_token);
-                                }
-                                OH_Drawing_TypographyDestroyTextBox(tb);
-                            }
-                        }
-                        sp = ep;
-                    }
-                }
-            }
-
-            // Layer 3 & 4: In-file search all matches + current focused match (O(1) lookup)
-            if (search_snap.index) {
-                auto span_it = search_snap.index->line_match_span_index.find(l);
-                if (span_it != search_snap.index->line_match_span_index.end()) {
-                    uint32_t first_idx = span_it->second.first;
-                    uint32_t count = span_it->second.second;
-                    for (uint32_t mi = 0; mi < count; ++mi) {
-                        uint32_t global_idx = first_idx + mi;
-                        if (global_idx >= search_snap.index->matches.size()) break;
-                        const auto& m = search_snap.index->matches[global_idx];
-                        bool is_current = (static_cast<int32_t>(global_idx) == search_snap.active_index);
-                        if (is_current) {
-                            PaintTextBoxesForCharRange(
-                                canvas, cached->code_typo, cached->mapping,
-                                cached->window_start_char_col,
-                                m.start_char_col, m.end_char_col,
-                                draw_x, cur_y,
-                                pal.search_current_fill,
-                                pal.search_current_border,
-                                1.5f);
-                        } else {
-                            PaintTextBoxesForCharRange(
-                                canvas, cached->code_typo, cached->mapping,
-                                cached->window_start_char_col,
-                                m.start_char_col, m.end_char_col,
-                                draw_x, cur_y,
-                                pal.search_all);
-                        }
-                    }
-                }
-            }
-
-            // Layer 5: Cross-line character selection
-            if (has_selection_ && l >= sel_min.line_idx && l <= sel_max.line_idx) {
-                uint32_t cs = (l == sel_min.line_idx) ? sel_min.char_col : 0;
-                uint32_t ce = (l == sel_max.line_idx) ? sel_max.char_col : UINT32_MAX;
-                PaintTextBoxesForCharRange(
-                    canvas, cached->code_typo, cached->mapping,
-                    cached->window_start_char_col,
-                    cs, ce,
-                    draw_x, cur_y,
-                    pal.selection);
-            }
-
-            // Layer 6: Paired or unclosed bracket match highlight box
-            if (has_bracket_highlight_) {
-                uint32_t fill_c = bracket_is_matched_ ? pal.bracket_match_fill : pal.bracket_err_fill;
-                uint32_t border_c = bracket_is_matched_ ? pal.bracket_match_border : pal.bracket_err_border;
-                float bw = bracket_is_matched_ ? 1.5f : 2.0f;
-                if (l == bracket_primary_.line_idx) {
-                    PaintTextBoxesForCharRange(
-                        canvas, cached->code_typo, cached->mapping,
-                        cached->window_start_char_col,
-                        bracket_primary_.char_col, bracket_primary_.char_col + 1,
-                        draw_x, cur_y, fill_c, border_c, bw);
-                }
-                if (bracket_is_matched_ && l == bracket_partner_.line_idx &&
-                    !(bracket_partner_ == bracket_primary_)) {
-                    PaintTextBoxesForCharRange(
-                        canvas, cached->code_typo, cached->mapping,
-                        cached->window_start_char_col,
-                        bracket_partner_.char_col, bracket_partner_.char_col + 1,
-                        draw_x, cur_y, fill_c, border_c, bw);
-                }
-            }
-
-            OH_Drawing_TypographyPaint(cached->code_typo, canvas, draw_x, cur_y);
-
-            // Collapsed {...} badge pill immediately after collapsed start_line text
-            if (is_collapsed) {
-                double text_w = OH_Drawing_TypographyGetMaxIntrinsicWidth(cached->code_typo);
-                float pill_x = static_cast<float>(draw_x + text_w + 10.0);
-                float pill_y = static_cast<float>(cur_y + 2.0);
-                float pill_w = static_cast<float>(font_size_px_ * 3.2);
-                float pill_h = static_cast<float>(std::max(14.0, font_size_px_ * 1.15));
-                DrawSolidRect(canvas, pill_x, pill_y, pill_x + pill_w, pill_y + pill_h, pal.fold_badge_fill);
-                DrawBorderRect(canvas, pill_x, pill_y, pill_x + pill_w, pill_y + pill_h, pal.fold_badge_border, 1.0f);
-                DrawSimpleText(canvas, shared_fc, "{...}", pill_x + 4.0, cur_y + 1.0,
-                               font_size_px_ * 0.82, pal.fold_badge_text);
-            }
-
-            OH_Drawing_CanvasRestore(canvas);
-
-            visible_lines_.push_back(VisibleLineEntry{
-                l, cur_y, row_h, cached->window_start_char_col, cached->window_prefix_px
-            });
-            cur_y += row_h;
+            std::memcpy(dst_base + dst_off,
+                        src_base + static_cast<size_t>(row) * static_cast<size_t>(shadow_stride_),
+                        row_bytes);
         }
     }
-
-    OH_Drawing_CanvasDestroy(canvas);
-    OH_Drawing_BitmapDestroy(bitmap);
-    ::munmap(pixels, static_cast<size_t>(bh->size));
 
     Region dirty {nullptr, 0};
     OH_NativeWindow_NativeWindowFlushBuffer(nw, nw_buf, -1, dirty);
@@ -2190,10 +2800,12 @@ void CodeDisplayCanvas::LongPressWorkerLoop() {
                 }
                 sel_anchor_ = {l_idx, c_col};
                 sel_focus_ = {l_idx, c_col};
+                state_mutation_seq_++;
                 RequestVSyncLocked();
 
                 ViewportEvent ev;
                 ev.type = "CONTEXT_MENU";
+                ev.pane_id = pane_id_;
                 ev.doc_key = doc_key_;
                 ev.line = l_idx + 1;
                 ev.col = c_col;
@@ -2254,6 +2866,7 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                     max_measured_line_width_px_ = 0.0;
                     top_line_sub_px_ = 0.0; // Preserve top physical line anchor
                     ClampScrollLocked();
+                    state_mutation_seq_++;
                     RequestVSyncLocked();
 
                     ViewportEvent ev = BuildScrollStateEventLocked();
@@ -2289,6 +2902,17 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
             touch_velocity_samples_.push_back(TouchVelocitySample{Clock::now(), tev.x, tev.y});
             press_generation_++;
             lp_cv_.notify_all();
+
+            ViewportEvent focus_ev;
+            focus_ev.type = "PANE_FOCUS";
+            focus_ev.pane_id = pane_id_;
+            focus_ev.doc_key = doc_key_;
+            focus_ev.font_size_fp = font_size_fp_;
+            focus_ev.top_physical_line = top_line_idx_ + 1;
+            focus_ev.top_line_sub_px = top_line_sub_px_;
+            focus_ev.scroll_x_px = scroll_x_px_;
+            focus_ev.active_line = static_cast<uint32_t>(std::max(0, active_line_idx_)) + 1;
+            pending_events.push_back(std::move(focus_ev));
         } else if (tev.type == OH_NATIVEXCOMPONENT_MOVE && touch_down_ && !pinch_active_) {
             double move_dist = std::hypot(tev.x - down_x_px_, tev.y - down_y_px_);
             if (touch_long_press_fired_) {
@@ -2299,10 +2923,12 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                     if (HitTestLocked(tev.x, tev.y, l_idx, c_col, b_off, h_char, tok)) {
                         sel_focus_ = {l_idx, c_col};
                         has_selection_ = !(sel_anchor_ == sel_focus_);
+                        state_mutation_seq_++;
                         RequestVSyncLocked();
 
                         ViewportEvent ev;
                         ev.type = "DRAG_SELECTING";
+                        ev.pane_id = pane_id_;
                         ev.doc_key = doc_key_;
                         ev.line = l_idx + 1;
                         ev.col = c_col;
@@ -2334,8 +2960,13 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                         touch_velocity_samples_.pop_front();
                     }
                     if (top_line_idx_ != last_emitted_top_line_) {
-                        last_emitted_top_line_ = top_line_idx_;
-                        pending_events.push_back(BuildScrollStateEventLocked());
+                        const double since_ms =
+                            std::chrono::duration<double, std::milli>(now - last_scroll_event_emit_).count();
+                        if (since_ms >= 100.0) {
+                            last_emitted_top_line_ = top_line_idx_;
+                            last_scroll_event_emit_ = now;
+                            pending_events.push_back(BuildScrollStateEventLocked());
+                        }
                     }
                 }
             }
@@ -2365,10 +2996,12 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                         highlighted_token_ = tok;
                         has_selection_ = false;
                         UpdateBracketHighlightLocked(l_idx, c_col);
+                        state_mutation_seq_++;
                         RequestVSyncLocked();
 
                         ViewportEvent ev;
                         ev.type = "TAP";
+                        ev.pane_id = pane_id_;
                         ev.doc_key = doc_key_;
                         ev.line = l_idx + 1;
                         ev.col = c_col;
@@ -2390,6 +3023,7 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
             } else if (was_drag_sel) {
                 ViewportEvent ev;
                 ev.type = "SELECTION_READY";
+                ev.pane_id = pane_id_;
                 ev.doc_key = doc_key_;
                 ev.line = sel_focus_.line_idx + 1;
                 ev.col = sel_focus_.char_col;
@@ -2398,6 +3032,15 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                 ev.x_vp = tev.x / density_px_per_vp_;
                 ev.y_vp = tev.y / density_px_per_vp_;
                 ev.selected_text = ExtractSelectedTextLocked();
+                if (sel_anchor_ == sel_focus_ && doc_ && sel_focus_.line_idx < doc_->TotalLines()) {
+                    std::string raw_line = doc_->GetLineUtf8(sel_focus_.line_idx);
+                    text::ExpandedLineMapping full_map =
+                        text::BuildExpandedLineMapping(raw_line.data(), raw_line.size(), 4);
+                    ev.token = text::ExtractIdentifierAtCharCol(
+                        raw_line.data(), raw_line.size(), full_map, sel_focus_.char_col);
+                } else {
+                    ev.token.clear();
+                }
                 ev.font_size_fp = font_size_fp_;
                 ev.top_physical_line = top_line_idx_ + 1;
                 ev.top_line_sub_px = top_line_sub_px_;
@@ -2451,6 +3094,7 @@ void CodeDisplayCanvas::OnTouchEvent(OH_NativeXComponent* component, void* windo
                 }
                 touch_velocity_samples_.clear();
                 last_emitted_top_line_ = top_line_idx_;
+                last_scroll_event_emit_ = now;
                 pending_events.push_back(BuildScrollStateEventLocked());
             } else {
                 touch_velocity_samples_.clear();
@@ -2478,13 +3122,24 @@ void CodeDisplayCanvas::OnMouseEvent(OH_NativeXComponent* component, void* windo
         return;
     }
 
-    ViewportEvent pending_event;
-    bool has_event = false;
+    std::vector<ViewportEvent> pending_events;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (mev.action == OH_NATIVEXCOMPONENT_MOUSE_PRESS) {
             StopFlingLocked();
             ResetOverscrollLocked();
+
+            ViewportEvent focus_ev;
+            focus_ev.type = "PANE_FOCUS";
+            focus_ev.pane_id = pane_id_;
+            focus_ev.doc_key = doc_key_;
+            focus_ev.font_size_fp = font_size_fp_;
+            focus_ev.top_physical_line = top_line_idx_ + 1;
+            focus_ev.top_line_sub_px = top_line_sub_px_;
+            focus_ev.scroll_x_px = scroll_x_px_;
+            focus_ev.active_line = static_cast<uint32_t>(std::max(0, active_line_idx_)) + 1;
+            pending_events.push_back(std::move(focus_ev));
+
             uint32_t l_idx = 0, c_col = 0, b_off = 0;
             std::string h_char, tok;
             bool hit = HitTestLocked(mev.x, mev.y, l_idx, c_col, b_off, h_char, tok);
@@ -2497,6 +3152,7 @@ void CodeDisplayCanvas::OnMouseEvent(OH_NativeXComponent* component, void* windo
                 active_line_idx_ = static_cast<int32_t>(l_idx);
                 sel_anchor_ = {l_idx, c_col};
                 sel_focus_ = {l_idx, c_col};
+                state_mutation_seq_++;
 
                 if (mev.button == OH_NATIVEXCOMPONENT_LEFT_BUTTON && CheckMouseCtrlModifierPressed(component)) {
                     highlighted_token_ = tok;
@@ -2504,23 +3160,25 @@ void CodeDisplayCanvas::OnMouseEvent(OH_NativeXComponent* component, void* windo
                     UpdateBracketHighlightLocked(l_idx, c_col);
                     RequestVSyncLocked();
 
-                    pending_event.type = "CTRL_CLICK";
-                    pending_event.doc_key = doc_key_;
-                    pending_event.line = l_idx + 1;
-                    pending_event.col = c_col;
-                    pending_event.byte_offset = b_off;
-                    pending_event.x_px = mev.x;
-                    pending_event.y_px = mev.y;
-                    pending_event.x_vp = mev.x / density_px_per_vp_;
-                    pending_event.y_vp = mev.y / density_px_per_vp_;
-                    pending_event.token = tok;
-                    pending_event.hit_char = h_char;
-                    pending_event.font_size_fp = font_size_fp_;
-                    pending_event.top_physical_line = top_line_idx_ + 1;
-                    pending_event.top_line_sub_px = top_line_sub_px_;
-                    pending_event.scroll_x_px = scroll_x_px_;
-                    pending_event.active_line = static_cast<uint32_t>(active_line_idx_) + 1;
-                    has_event = true;
+                    ViewportEvent ev;
+                    ev.type = "CTRL_CLICK";
+                    ev.pane_id = pane_id_;
+                    ev.doc_key = doc_key_;
+                    ev.line = l_idx + 1;
+                    ev.col = c_col;
+                    ev.byte_offset = b_off;
+                    ev.x_px = mev.x;
+                    ev.y_px = mev.y;
+                    ev.x_vp = mev.x / density_px_per_vp_;
+                    ev.y_vp = mev.y / density_px_per_vp_;
+                    ev.token = tok;
+                    ev.hit_char = h_char;
+                    ev.font_size_fp = font_size_fp_;
+                    ev.top_physical_line = top_line_idx_ + 1;
+                    ev.top_line_sub_px = top_line_sub_px_;
+                    ev.scroll_x_px = scroll_x_px_;
+                    ev.active_line = static_cast<uint32_t>(active_line_idx_) + 1;
+                    pending_events.push_back(std::move(ev));
                     mouse_drag_button_ = 0;
                 }
             }
@@ -2534,6 +3192,7 @@ void CodeDisplayCanvas::OnMouseEvent(OH_NativeXComponent* component, void* windo
                 if (HitTestLocked(mev.x, mev.y, l_idx, c_col, b_off, h_char, tok)) {
                     sel_focus_ = {l_idx, c_col};
                     has_selection_ = !(sel_anchor_ == sel_focus_);
+                    state_mutation_seq_++;
                     RequestVSyncLocked();
                 }
             }
@@ -2542,73 +3201,89 @@ void CodeDisplayCanvas::OnMouseEvent(OH_NativeXComponent* component, void* windo
             std::string h_char, tok;
             bool hit = HitTestLocked(mev.x, mev.y, l_idx, c_col, b_off, h_char, tok);
             if (mouse_dragging_ && has_selection_) {
-                pending_event.type = "SELECTION_READY";
-                pending_event.doc_key = doc_key_;
-                pending_event.line = sel_focus_.line_idx + 1;
-                pending_event.col = sel_focus_.char_col;
-                pending_event.x_px = mev.x;
-                pending_event.y_px = mev.y;
-                pending_event.x_vp = mev.x / density_px_per_vp_;
-                pending_event.y_vp = mev.y / density_px_per_vp_;
-                pending_event.selected_text = ExtractSelectedTextLocked();
-                pending_event.font_size_fp = font_size_fp_;
-                pending_event.top_physical_line = top_line_idx_ + 1;
-                pending_event.top_line_sub_px = top_line_sub_px_;
-                pending_event.scroll_x_px = scroll_x_px_;
-                pending_event.active_line = static_cast<uint32_t>(std::max(0, active_line_idx_)) + 1;
-                has_event = true;
+                ViewportEvent ev;
+                ev.type = "SELECTION_READY";
+                ev.pane_id = pane_id_;
+                ev.doc_key = doc_key_;
+                ev.line = sel_focus_.line_idx + 1;
+                ev.col = sel_focus_.char_col;
+                ev.x_px = mev.x;
+                ev.y_px = mev.y;
+                ev.x_vp = mev.x / density_px_per_vp_;
+                ev.y_vp = mev.y / density_px_per_vp_;
+                ev.selected_text = ExtractSelectedTextLocked();
+                if (sel_anchor_ == sel_focus_ && doc_ && sel_focus_.line_idx < doc_->TotalLines()) {
+                    std::string raw_line = doc_->GetLineUtf8(sel_focus_.line_idx);
+                    text::ExpandedLineMapping full_map =
+                        text::BuildExpandedLineMapping(raw_line.data(), raw_line.size(), 4);
+                    ev.token = text::ExtractIdentifierAtCharCol(
+                        raw_line.data(), raw_line.size(), full_map, sel_focus_.char_col);
+                } else {
+                    ev.token.clear();
+                }
+                ev.font_size_fp = font_size_fp_;
+                ev.top_physical_line = top_line_idx_ + 1;
+                ev.top_line_sub_px = top_line_sub_px_;
+                ev.scroll_x_px = scroll_x_px_;
+                ev.active_line = static_cast<uint32_t>(std::max(0, active_line_idx_)) + 1;
+                pending_events.push_back(std::move(ev));
             } else if (hit && mouse_drag_button_ == OH_NATIVEXCOMPONENT_RIGHT_BUTTON) {
                 active_line_idx_ = static_cast<int32_t>(l_idx);
                 if (!has_selection_) {
                     highlighted_token_ = tok;
                 }
+                state_mutation_seq_++;
                 RequestVSyncLocked();
-                pending_event.type = "CONTEXT_MENU";
-                pending_event.doc_key = doc_key_;
-                pending_event.line = l_idx + 1;
-                pending_event.col = c_col;
-                pending_event.byte_offset = b_off;
-                pending_event.x_px = mev.x;
-                pending_event.y_px = mev.y;
-                pending_event.x_vp = mev.x / density_px_per_vp_;
-                pending_event.y_vp = mev.y / density_px_per_vp_;
-                pending_event.token = tok;
-                pending_event.hit_char = h_char;
-                pending_event.selected_text = has_selection_ ? ExtractSelectedTextLocked() : tok;
-                pending_event.font_size_fp = font_size_fp_;
-                pending_event.top_physical_line = top_line_idx_ + 1;
-                pending_event.top_line_sub_px = top_line_sub_px_;
-                pending_event.scroll_x_px = scroll_x_px_;
-                pending_event.active_line = static_cast<uint32_t>(active_line_idx_) + 1;
-                has_event = true;
+                ViewportEvent ev;
+                ev.type = "CONTEXT_MENU";
+                ev.pane_id = pane_id_;
+                ev.doc_key = doc_key_;
+                ev.line = l_idx + 1;
+                ev.col = c_col;
+                ev.byte_offset = b_off;
+                ev.x_px = mev.x;
+                ev.y_px = mev.y;
+                ev.x_vp = mev.x / density_px_per_vp_;
+                ev.y_vp = mev.y / density_px_per_vp_;
+                ev.token = tok;
+                ev.hit_char = h_char;
+                ev.selected_text = has_selection_ ? ExtractSelectedTextLocked() : tok;
+                ev.font_size_fp = font_size_fp_;
+                ev.top_physical_line = top_line_idx_ + 1;
+                ev.top_line_sub_px = top_line_sub_px_;
+                ev.scroll_x_px = scroll_x_px_;
+                ev.active_line = static_cast<uint32_t>(active_line_idx_) + 1;
+                pending_events.push_back(std::move(ev));
             } else if (hit && mouse_drag_button_ == OH_NATIVEXCOMPONENT_LEFT_BUTTON) {
                 ViewportEvent fold_ev;
                 if (TryHandleFoldChevronTapLocked(mev.x, mev.y, fold_ev)) {
-                    pending_event = std::move(fold_ev);
-                    has_event = true;
+                    pending_events.push_back(std::move(fold_ev));
                 } else {
                     active_line_idx_ = static_cast<int32_t>(l_idx);
                     highlighted_token_ = tok;
                     has_selection_ = false;
                     UpdateBracketHighlightLocked(l_idx, c_col);
+                    state_mutation_seq_++;
                     RequestVSyncLocked();
-                    pending_event.type = "TAP";
-                    pending_event.doc_key = doc_key_;
-                    pending_event.line = l_idx + 1;
-                    pending_event.col = c_col;
-                    pending_event.byte_offset = b_off;
-                    pending_event.x_px = mev.x;
-                    pending_event.y_px = mev.y;
-                    pending_event.x_vp = mev.x / density_px_per_vp_;
-                    pending_event.y_vp = mev.y / density_px_per_vp_;
-                    pending_event.token = tok;
-                    pending_event.hit_char = h_char;
-                    pending_event.font_size_fp = font_size_fp_;
-                    pending_event.top_physical_line = top_line_idx_ + 1;
-                    pending_event.top_line_sub_px = top_line_sub_px_;
-                    pending_event.scroll_x_px = scroll_x_px_;
-                    pending_event.active_line = static_cast<uint32_t>(active_line_idx_) + 1;
-                    has_event = true;
+                    ViewportEvent ev;
+                    ev.type = "TAP";
+                    ev.pane_id = pane_id_;
+                    ev.doc_key = doc_key_;
+                    ev.line = l_idx + 1;
+                    ev.col = c_col;
+                    ev.byte_offset = b_off;
+                    ev.x_px = mev.x;
+                    ev.y_px = mev.y;
+                    ev.x_vp = mev.x / density_px_per_vp_;
+                    ev.y_vp = mev.y / density_px_per_vp_;
+                    ev.token = tok;
+                    ev.hit_char = h_char;
+                    ev.font_size_fp = font_size_fp_;
+                    ev.top_physical_line = top_line_idx_ + 1;
+                    ev.top_line_sub_px = top_line_sub_px_;
+                    ev.scroll_x_px = scroll_x_px_;
+                    ev.active_line = static_cast<uint32_t>(active_line_idx_) + 1;
+                    pending_events.push_back(std::move(ev));
                 }
             }
             mouse_dragging_ = false;
@@ -2616,8 +3291,221 @@ void CodeDisplayCanvas::OnMouseEvent(OH_NativeXComponent* component, void* windo
         }
     }
 
-    if (has_event) {
-        EmitEvent(pending_event);
+    for (const auto& ev : pending_events) {
+        EmitEvent(ev);
+    }
+}
+
+// ----------------------------------------------------------------------------
+// CodeDisplayCanvasManager: Multi-Instance Surface Pool (pane 0 & pane 1)
+// ----------------------------------------------------------------------------
+CodeDisplayCanvasManager& CodeDisplayCanvasManager::Instance() {
+    static CodeDisplayCanvasManager inst;
+    return inst;
+}
+
+int32_t CodeDisplayCanvasManager::ResolvePaneIdForSurface(const std::string& surface_id) const {
+    return (surface_id == "cr_code_surface_1") ? 1 : 0;
+}
+
+CodeDisplayCanvas* CodeDisplayCanvasManager::GetOrCreateLocked(int32_t pane_id) {
+    const int32_t clamped = (pane_id == 1) ? 1 : 0;
+    auto it = panes_.find(clamped);
+    if (it != panes_.end() && it->second) {
+        return it->second.get();
+    }
+    const std::string surface_id = (clamped == 1) ? "cr_code_surface_1" : "cr_code_surface";
+    auto canvas = std::make_unique<CodeDisplayCanvas>(clamped, surface_id);
+    if (shared_event_cb_) {
+        canvas->SetEventCallback(shared_event_cb_);
+    }
+    CodeDisplayCanvas* raw = canvas.get();
+    panes_[clamped] = std::move(canvas);
+    return raw;
+}
+
+CodeDisplayCanvas& CodeDisplayCanvasManager::Primary() {
+    return GetByPaneId(0);
+}
+
+CodeDisplayCanvas& CodeDisplayCanvasManager::GetByPaneId(int32_t pane_id) {
+    std::lock_guard<std::mutex> lock(mgr_mu_);
+    return *GetOrCreateLocked(pane_id);
+}
+
+CodeDisplayCanvas* CodeDisplayCanvasManager::FindByXComponent(OH_NativeXComponent* xcomp) {
+    if (!xcomp) return nullptr;
+    std::lock_guard<std::mutex> lock(mgr_mu_);
+    auto it = xcomp_to_pane_.find(xcomp);
+    if (it == xcomp_to_pane_.end()) {
+        return nullptr;
+    }
+    auto pit = panes_.find(it->second);
+    return (pit != panes_.end() && pit->second) ? pit->second.get() : nullptr;
+}
+
+void CodeDisplayCanvasManager::BindXComponent(const std::string& surface_id, OH_NativeXComponent* xcomp) {
+    if (!xcomp) return;
+    CodeDisplayCanvas* target = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mgr_mu_);
+        const int32_t pane_id = ResolvePaneIdForSurface(surface_id);
+        target = GetOrCreateLocked(pane_id);
+        xcomp_to_pane_[xcomp] = pane_id;
+    }
+    target->BindXComponent(xcomp);
+}
+
+void CodeDisplayCanvasManager::SetEventCallback(std::function<void(const ViewportEvent&)> cb) {
+    std::vector<CodeDisplayCanvas*> targets;
+    {
+        std::lock_guard<std::mutex> lock(mgr_mu_);
+        shared_event_cb_ = cb;
+        targets.reserve(panes_.size());
+        for (auto& kv : panes_) {
+            if (kv.second) {
+                targets.push_back(kv.second.get());
+            }
+        }
+    }
+    for (auto* canvas : targets) {
+        canvas->SetEventCallback(cb);
+    }
+}
+
+void CodeDisplayCanvasManager::NotifySyntaxUpdated(const std::string& doc_key) {
+    std::vector<CodeDisplayCanvas*> targets;
+    {
+        std::lock_guard<std::mutex> lock(mgr_mu_);
+        targets.reserve(panes_.size());
+        for (auto& kv : panes_) {
+            if (kv.second) targets.push_back(kv.second.get());
+        }
+    }
+    for (auto* canvas : targets) {
+        canvas->NotifySyntaxUpdated(doc_key);
+    }
+}
+
+void CodeDisplayCanvasManager::RefreshIfCurrent(const std::string& doc_key) {
+    std::vector<CodeDisplayCanvas*> targets;
+    {
+        std::lock_guard<std::mutex> lock(mgr_mu_);
+        targets.reserve(panes_.size());
+        for (auto& kv : panes_) {
+            if (kv.second) targets.push_back(kv.second.get());
+        }
+    }
+    for (auto* canvas : targets) {
+        canvas->RefreshIfCurrent(doc_key);
+    }
+}
+
+void CodeDisplayCanvasManager::InvalidateDocumentEpoch(uint64_t doc_epoch) {
+    std::vector<CodeDisplayCanvas*> targets;
+    {
+        std::lock_guard<std::mutex> lock(mgr_mu_);
+        targets.reserve(panes_.size());
+        for (auto& kv : panes_) {
+            if (kv.second) targets.push_back(kv.second.get());
+        }
+    }
+    for (auto* canvas : targets) {
+        canvas->InvalidateDocumentEpoch(doc_epoch);
+    }
+}
+
+void CodeDisplayCanvasManager::ClearFoldStateForDoc(const std::string& doc_key) {
+    std::vector<CodeDisplayCanvas*> targets;
+    {
+        std::lock_guard<std::mutex> lock(mgr_mu_);
+        targets.reserve(panes_.size());
+        for (auto& kv : panes_) {
+            if (kv.second) targets.push_back(kv.second.get());
+        }
+    }
+    for (auto* canvas : targets) {
+        canvas->ClearFoldStateForDoc(doc_key);
+    }
+}
+
+void CodeDisplayCanvasManager::ClearFoldStateByPrefix(const std::string& prefix) {
+    std::vector<CodeDisplayCanvas*> targets;
+    {
+        std::lock_guard<std::mutex> lock(mgr_mu_);
+        targets.reserve(panes_.size());
+        for (auto& kv : panes_) {
+            if (kv.second) targets.push_back(kv.second.get());
+        }
+    }
+    for (auto* canvas : targets) {
+        canvas->ClearFoldStateByPrefix(prefix);
+    }
+}
+
+void CodeDisplayCanvasManager::ClearGitGutterMarkersForDoc(const std::string& doc_key) {
+    std::vector<CodeDisplayCanvas*> targets;
+    {
+        std::lock_guard<std::mutex> lock(mgr_mu_);
+        targets.reserve(panes_.size());
+        for (auto& kv : panes_) {
+            if (kv.second) targets.push_back(kv.second.get());
+        }
+    }
+    for (auto* canvas : targets) {
+        canvas->ClearGitGutterMarkersForDoc(doc_key);
+    }
+}
+
+void CodeDisplayCanvasManager::ClearGitGutterMarkersByPrefix(const std::string& prefix) {
+    std::vector<CodeDisplayCanvas*> targets;
+    {
+        std::lock_guard<std::mutex> lock(mgr_mu_);
+        targets.reserve(panes_.size());
+        for (auto& kv : panes_) {
+            if (kv.second) targets.push_back(kv.second.get());
+        }
+    }
+    for (auto* canvas : targets) {
+        canvas->ClearGitGutterMarkersByPrefix(prefix);
+    }
+}
+
+void CodeDisplayCanvasManager::CenterMatchIfCurrent(
+    const std::string& doc_key,
+    uint32_t line_idx_0based,
+    uint32_t start_char_col,
+    uint32_t end_char_col,
+    int32_t preferred_pane_id) {
+    std::vector<CodeDisplayCanvas*> targets;
+    CodeDisplayCanvas* preferred = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mgr_mu_);
+        if (preferred_pane_id >= 0) {
+            const int32_t clamped = (preferred_pane_id == 1) ? 1 : 0;
+            auto it = panes_.find(clamped);
+            if (it != panes_.end() && it->second) {
+                preferred = it->second.get();
+            }
+        }
+        targets.reserve(panes_.size());
+        for (auto& kv : panes_) {
+            if (kv.second) targets.push_back(kv.second.get());
+        }
+    }
+    if (preferred_pane_id >= 0) {
+        if (preferred) {
+            preferred->CenterMatchIfCurrent(doc_key, line_idx_0based, start_char_col, end_char_col);
+        }
+        for (auto* canvas : targets) {
+            if (canvas != preferred) {
+                canvas->RefreshIfCurrent(doc_key);
+            }
+        }
+        return;
+    }
+    for (auto* canvas : targets) {
+        canvas->CenterMatchIfCurrent(doc_key, line_idx_0based, start_char_col, end_char_col);
     }
 }
 

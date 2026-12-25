@@ -7,6 +7,7 @@
 #include <string>
 
 #include "bridge/task_scheduler.h"
+#include "git/git_service.h"
 #include "parser/tree_sitter_engine.h"
 #include "project/sandbox_persistence.h"
 #include "render/code_display_canvas.h"
@@ -24,9 +25,10 @@ namespace {
 using codereader::bridge::CancelToken;
 using codereader::bridge::ProgressEvent;
 using codereader::bridge::TaskScheduler;
+using codereader::git::GitService;
 using codereader::parser::TreeSitterEngine;
 using codereader::project::SandboxPersistence;
-using codereader::render::CodeDisplayCanvas;
+using codereader::render::CodeDisplayCanvasManager;
 using codereader::render::ViewportEvent;
 using codereader::search_nav::InFileSearchManager;
 using codereader::search_nav::NavHistoryEntry;
@@ -99,6 +101,30 @@ int32_t GetInt32Arg(napi_env env, napi_value val, int32_t default_val = -1) {
         return default_val;
     }
     return static_cast<int32_t>(d);
+}
+
+int32_t ClampPaneId(int32_t raw_pane_id) {
+    return (raw_pane_id == 1) ? 1 : 0;
+}
+
+int32_t GetOptionalPaneIdArg(
+    napi_env env,
+    size_t argc,
+    napi_value* args,
+    size_t arg_index,
+    int32_t default_val = 0) {
+    if (argc <= arg_index || !args[arg_index]) {
+        return default_val;
+    }
+    napi_valuetype t = napi_undefined;
+    if (napi_typeof(env, args[arg_index], &t) != napi_ok || t == napi_undefined || t == napi_null) {
+        return default_val;
+    }
+    int32_t val = GetInt32Arg(env, args[arg_index], default_val);
+    if (default_val < 0 && val < 0) {
+        return -1;
+    }
+    return ClampPaneId(val);
 }
 
 napi_value MakeUtf8String(napi_env env, const std::string& s) {
@@ -332,8 +358,8 @@ napi_value NapiCancelBackgroundTask(napi_env env, napi_callback_info info) {
 }
 
 napi_value NapiStartDirectoryCopyToSandbox(napi_env env, napi_callback_info info) {
-    size_t argc = 5;
-    napi_value args[5] {};
+    size_t argc = 6;
+    napi_value args[6] {};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     std::string task_id = argc >= 1 ? GetStringArg(env, args[0]) : "";
     std::string src_dir = argc >= 2 ? GetStringArg(env, args[1]) : "";
@@ -341,13 +367,15 @@ napi_value NapiStartDirectoryCopyToSandbox(napi_env env, napi_callback_info info
     std::string target_name = argc >= 4 ? GetStringArg(env, args[3]) : "";
     uint64_t max_bytes = argc >= 5 ? GetUint64Arg(env, args[4], 500ULL * 1024ULL * 1024ULL)
                                    : (500ULL * 1024ULL * 1024ULL);
+    bool skip_dot_git = argc >= 6 ? GetBoolArg(env, args[5], false) : false;
 
     CancelToken token = TaskScheduler::Instance().CancelRegistry().Register(task_id);
     return EnqueueStringPromise(
         env, "StartDirectoryCopyToSandbox", false,
-        [task_id, src_dir, files_dir, target_name, max_bytes, token]() {
+        [task_id, src_dir, files_dir, target_name, max_bytes, skip_dot_git, token]() {
             auto res = SandboxImporter::CopyDirectoryToSandbox(
-                task_id, src_dir, files_dir, target_name, max_bytes, token, EmitProgressToJs);
+                task_id, src_dir, files_dir, target_name, max_bytes, token, EmitProgressToJs,
+                codereader::vfs::kDefaultMinFreeDiskBytes, skip_dot_git);
             TaskScheduler::Instance().CancelRegistry().Unregister(task_id, token);
             return res.ToJson();
         });
@@ -466,7 +494,7 @@ napi_value NapiOpenDocumentBuffer(napi_env env, napi_callback_info info) {
         [doc_key, full_file_path]() {
             auto old_doc = DocumentBufferRegistry::Instance().GetDocument(doc_key);
             if (old_doc) {
-                CodeDisplayCanvas::Instance().InvalidateDocumentEpoch(old_doc->DocEpoch());
+                CodeDisplayCanvasManager::Instance().InvalidateDocumentEpoch(old_doc->DocEpoch());
             }
             auto res = DocumentBufferRegistry::Instance().OpenDocument(doc_key, full_file_path);
             return res.ToJson();
@@ -481,11 +509,12 @@ napi_value NapiCloseDocumentBuffer(napi_env env, napi_callback_info info) {
 
     auto old_doc = DocumentBufferRegistry::Instance().GetDocument(doc_key);
     if (old_doc) {
-        CodeDisplayCanvas::Instance().InvalidateDocumentEpoch(old_doc->DocEpoch());
+        CodeDisplayCanvasManager::Instance().InvalidateDocumentEpoch(old_doc->DocEpoch());
     }
     bool closed = DocumentBufferRegistry::Instance().CloseDocument(doc_key);
     InFileSearchManager::Instance().ClearSearch(doc_key);
-    CodeDisplayCanvas::Instance().ClearFoldStateForDoc(doc_key);
+    CodeDisplayCanvasManager::Instance().ClearFoldStateForDoc(doc_key);
+    CodeDisplayCanvasManager::Instance().ClearGitGutterMarkersForDoc(doc_key);
     return MakeBool(env, closed);
 }
 
@@ -499,12 +528,13 @@ napi_value NapiClearDocumentBuffersByPrefix(napi_env env, napi_callback_info inf
     for (const auto& key : keys) {
         auto old_doc = DocumentBufferRegistry::Instance().GetDocument(key);
         if (old_doc) {
-            CodeDisplayCanvas::Instance().InvalidateDocumentEpoch(old_doc->DocEpoch());
+            CodeDisplayCanvasManager::Instance().InvalidateDocumentEpoch(old_doc->DocEpoch());
         }
     }
     uint32_t removed = DocumentBufferRegistry::Instance().ClearByPrefix(prefix);
     InFileSearchManager::Instance().ClearByPrefix(prefix);
-    CodeDisplayCanvas::Instance().ClearFoldStateByPrefix(prefix);
+    CodeDisplayCanvasManager::Instance().ClearFoldStateByPrefix(prefix);
+    CodeDisplayCanvasManager::Instance().ClearGitGutterMarkersByPrefix(prefix);
     return MakeInt64(env, static_cast<int64_t>(removed));
 }
 
@@ -534,7 +564,7 @@ napi_value NapiRegisterViewportEventCallback(napi_env env, napi_callback_info in
         napi_release_threadsafe_function(old_tsfn, napi_tsfn_release);
     }
 
-    CodeDisplayCanvas::Instance().SetEventCallback(
+    CodeDisplayCanvasManager::Instance().SetEventCallback(
         new_tsfn ? std::function<void(const ViewportEvent&)>(EmitViewportEventToJs)
                  : std::function<void(const ViewportEvent&)>{});
 
@@ -542,8 +572,8 @@ napi_value NapiRegisterViewportEventCallback(napi_env env, napi_callback_info in
 }
 
 napi_value NapiBindViewportDocument(napi_env env, napi_callback_info info) {
-    size_t argc = 9;
-    napi_value args[9] {};
+    size_t argc = 10;
+    napi_value args[10] {};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
 
     std::string doc_key = argc >= 1 ? GetStringArg(env, args[0]) : "";
@@ -555,100 +585,121 @@ napi_value NapiBindViewportDocument(napi_env env, napi_callback_info info) {
     double font_size_fp = argc >= 7 ? GetDoubleArg(env, args[6], 14.0) : 14.0;
     bool is_dark_theme = argc >= 8 ? GetBoolArg(env, args[7], true) : true;
     double density = argc >= 9 ? GetDoubleArg(env, args[8], 3.0) : 3.0;
+    int32_t pane_id = GetOptionalPaneIdArg(env, argc, args, 9, 0);
 
     return MakeUtf8String(
         env,
-        CodeDisplayCanvas::Instance().BindDocument(
+        CodeDisplayCanvasManager::Instance().GetByPaneId(pane_id).BindDocument(
             doc_key, top_line, top_sub_px, scroll_x_px, active_line,
             soft_wrap, font_size_fp, is_dark_theme, density));
 }
 
 napi_value NapiSetViewportConfig(napi_env env, napi_callback_info info) {
-    size_t argc = 4;
-    napi_value args[4] {};
+    size_t argc = 5;
+    napi_value args[5] {};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
 
     bool soft_wrap = argc >= 1 ? GetBoolArg(env, args[0], false) : false;
     double font_size_fp = argc >= 2 ? GetDoubleArg(env, args[1], 14.0) : 14.0;
     bool is_dark_theme = argc >= 3 ? GetBoolArg(env, args[2], true) : true;
     double density = argc >= 4 ? GetDoubleArg(env, args[3], 3.0) : 3.0;
+    int32_t pane_id = GetOptionalPaneIdArg(env, argc, args, 4, 0);
 
     return MakeUtf8String(
         env,
-        CodeDisplayCanvas::Instance().SetConfig(soft_wrap, font_size_fp, is_dark_theme, density));
+        CodeDisplayCanvasManager::Instance().GetByPaneId(pane_id).SetConfig(
+            soft_wrap, font_size_fp, is_dark_theme, density));
 }
 
 napi_value NapiScrollViewportByDelta(napi_env env, napi_callback_info info) {
-    size_t argc = 2;
-    napi_value args[2] {};
+    size_t argc = 3;
+    napi_value args[3] {};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
 
     double delta_x = argc >= 1 ? GetDoubleArg(env, args[0], 0.0) : 0.0;
     double delta_y = argc >= 2 ? GetDoubleArg(env, args[1], 0.0) : 0.0;
+    int32_t pane_id = GetOptionalPaneIdArg(env, argc, args, 2, 0);
 
-    return MakeUtf8String(env, CodeDisplayCanvas::Instance().ScrollByDelta(delta_x, delta_y));
+    return MakeUtf8String(
+        env,
+        CodeDisplayCanvasManager::Instance().GetByPaneId(pane_id).ScrollByDelta(delta_x, delta_y));
 }
 
 napi_value NapiViewportGotoLine(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value args[1] {};
+    size_t argc = 2;
+    napi_value args[2] {};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
 
     uint32_t line_1based = argc >= 1 ? GetUint32Arg(env, args[0], 1) : 1;
-    return MakeUtf8String(env, CodeDisplayCanvas::Instance().GotoLine(line_1based));
+    int32_t pane_id = GetOptionalPaneIdArg(env, argc, args, 1, 0);
+    return MakeUtf8String(
+        env,
+        CodeDisplayCanvasManager::Instance().GetByPaneId(pane_id).GotoLine(line_1based));
 }
 
-napi_value NapiGetViewportSelectionText(napi_env env, napi_callback_info) {
-    return MakeUtf8String(env, CodeDisplayCanvas::Instance().GetSelectionText());
+napi_value NapiGetViewportSelectionText(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    int32_t pane_id = GetOptionalPaneIdArg(env, argc, args, 0, 0);
+    return MakeUtf8String(env, CodeDisplayCanvasManager::Instance().GetByPaneId(pane_id).GetSelectionText());
 }
 
-napi_value NapiClearViewportSelection(napi_env env, napi_callback_info) {
-    CodeDisplayCanvas::Instance().ClearSelection();
+napi_value NapiClearViewportSelection(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    int32_t pane_id = GetOptionalPaneIdArg(env, argc, args, 0, 0);
+    CodeDisplayCanvasManager::Instance().GetByPaneId(pane_id).ClearSelection();
     return MakeUndefined(env);
 }
 
 napi_value NapiSearchInActiveDocument(napi_env env, napi_callback_info info) {
-    size_t argc = 3;
-    napi_value args[3] {};
+    size_t argc = 4;
+    napi_value args[4] {};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
 
     std::string doc_key = argc >= 1 ? GetStringArg(env, args[0]) : "";
     std::string query = argc >= 2 ? GetStringArg(env, args[1]) : "";
     bool case_sensitive = argc >= 3 ? GetBoolArg(env, args[2], true) : true;
+    int32_t preferred_pane_id = GetOptionalPaneIdArg(env, argc, args, 3, -1);
 
     return EnqueueStringPromise(
         env, "SearchInActiveDocument", true,
-        [doc_key, query, case_sensitive]() {
+        [doc_key, query, case_sensitive, preferred_pane_id]() {
             auto doc = DocumentBufferRegistry::Instance().GetDocument(doc_key);
             auto res = InFileSearchManager::Instance().Search(doc, doc_key, query, case_sensitive);
             if (res.has_active_match) {
-                CodeDisplayCanvas::Instance().CenterMatchIfCurrent(
+                CodeDisplayCanvasManager::Instance().CenterMatchIfCurrent(
                     doc_key,
                     res.active_match.line_idx,
                     res.active_match.start_char_col,
-                    res.active_match.end_char_col);
+                    res.active_match.end_char_col,
+                    preferred_pane_id);
             } else {
-                CodeDisplayCanvas::Instance().RefreshIfCurrent(doc_key);
+                CodeDisplayCanvasManager::Instance().RefreshIfCurrent(doc_key);
             }
             return res.ToJson();
         });
 }
 
 napi_value NapiStepInFileSearchMatch(napi_env env, napi_callback_info info) {
-    size_t argc = 2;
-    napi_value args[2] {};
+    size_t argc = 3;
+    napi_value args[3] {};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
 
     std::string doc_key = argc >= 1 ? GetStringArg(env, args[0]) : "";
     bool forward = argc >= 2 ? GetBoolArg(env, args[1], true) : true;
+    int32_t preferred_pane_id = GetOptionalPaneIdArg(env, argc, args, 2, -1);
 
     auto res = InFileSearchManager::Instance().StepMatch(doc_key, forward);
     if (res.has_active_match) {
-        CodeDisplayCanvas::Instance().CenterMatchIfCurrent(
+        CodeDisplayCanvasManager::Instance().CenterMatchIfCurrent(
             doc_key,
             res.active_match.line_idx,
             res.active_match.start_char_col,
-            res.active_match.end_char_col);
+            res.active_match.end_char_col,
+            preferred_pane_id);
     }
     return MakeUtf8String(env, res.ToJson());
 }
@@ -660,7 +711,7 @@ napi_value NapiClearInFileSearch(napi_env env, napi_callback_info info) {
 
     std::string doc_key = argc >= 1 ? GetStringArg(env, args[0]) : "";
     InFileSearchManager::Instance().ClearSearch(doc_key);
-    CodeDisplayCanvas::Instance().RefreshIfCurrent(doc_key);
+    CodeDisplayCanvasManager::Instance().RefreshIfCurrent(doc_key);
     return MakeUndefined(env);
 }
 
@@ -681,40 +732,49 @@ napi_value NapiParseDocumentStructure(napi_env env, napi_callback_info info) {
             auto doc = DocumentBufferRegistry::Instance().GetDocument(doc_key);
             auto res = TreeSitterEngine::ParseDocument(doc, doc_key, file_name_or_rel);
             if (res.ok && !res.skipped_lite_mode) {
-                CodeDisplayCanvas::Instance().NotifySyntaxUpdated(doc_key);
+                CodeDisplayCanvasManager::Instance().NotifySyntaxUpdated(doc_key);
             }
             return res.ToJson();
         });
 }
 
 napi_value NapiToggleViewportFoldAtLine(napi_env env, napi_callback_info info) {
-    size_t argc = 2;
-    napi_value args[2] {};
+    size_t argc = 3;
+    napi_value args[3] {};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
 
     std::string doc_key = argc >= 1 ? GetStringArg(env, args[0]) : "";
     uint32_t start_line = argc >= 2 ? GetUint32Arg(env, args[1], 1) : 1;
-    return MakeUtf8String(env, CodeDisplayCanvas::Instance().ToggleFoldAtLine(doc_key, start_line));
+    int32_t pane_id = GetOptionalPaneIdArg(env, argc, args, 2, 0);
+    return MakeUtf8String(
+        env,
+        CodeDisplayCanvasManager::Instance().GetByPaneId(pane_id).ToggleFoldAtLine(doc_key, start_line));
 }
 
 napi_value NapiSetViewportCollapsedRanges(napi_env env, napi_callback_info info) {
-    size_t argc = 2;
-    napi_value args[2] {};
+    size_t argc = 3;
+    napi_value args[3] {};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
 
     std::string doc_key = argc >= 1 ? GetStringArg(env, args[0]) : "";
     std::string ranges_json = argc >= 2 ? GetStringArg(env, args[1]) : "[]";
-    return MakeUtf8String(env, CodeDisplayCanvas::Instance().SetCollapsedRanges(doc_key, ranges_json));
+    int32_t pane_id = GetOptionalPaneIdArg(env, argc, args, 2, 0);
+    return MakeUtf8String(
+        env,
+        CodeDisplayCanvasManager::Instance().GetByPaneId(pane_id).SetCollapsedRanges(doc_key, ranges_json));
 }
 
 napi_value NapiExpandOrCollapseAllFolds(napi_env env, napi_callback_info info) {
-    size_t argc = 2;
-    napi_value args[2] {};
+    size_t argc = 3;
+    napi_value args[3] {};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
 
     std::string doc_key = argc >= 1 ? GetStringArg(env, args[0]) : "";
     bool collapse_all = argc >= 2 ? GetBoolArg(env, args[1], false) : false;
-    return MakeUtf8String(env, CodeDisplayCanvas::Instance().ExpandOrCollapseAll(doc_key, collapse_all));
+    int32_t pane_id = GetOptionalPaneIdArg(env, argc, args, 2, 0);
+    return MakeUtf8String(
+        env,
+        CodeDisplayCanvasManager::Instance().GetByPaneId(pane_id).ExpandOrCollapseAll(doc_key, collapse_all));
 }
 
 napi_value NapiStartProjectTextSearch(napi_env env, napi_callback_info info) {
@@ -935,6 +995,215 @@ napi_value NapiQuerySemanticReferences(napi_env env, napi_callback_info info) {
         });
 }
 
+// ----------------------------------------------------------------------------
+// Phase 1 Git NAPI Functions: 2-Phase .git Sandbox Copy, Offline Git Queries & Gutter Markers
+// ----------------------------------------------------------------------------
+napi_value NapiMeasureDotGitDirectory(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    std::string root_path = argc >= 1 ? GetStringArg(env, args[0]) : "";
+    uint64_t early_stop_bytes = argc >= 2 ? GetUint64Arg(env, args[1], 0) : 0;
+
+    return EnqueueStringPromise(
+        env, "MeasureDotGitDirectory", true,
+        [root_path, early_stop_bytes]() {
+            return GitService::MeasureDotGitDirectory(root_path, early_stop_bytes).ToJson();
+        });
+}
+
+napi_value NapiCopyDotGitIntoSandboxProject(napi_env env, napi_callback_info info) {
+    size_t argc = 5;
+    napi_value args[5] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    std::string task_id = argc >= 1 ? GetStringArg(env, args[0]) : "";
+    std::string src_dir_path = argc >= 2 ? GetStringArg(env, args[1]) : "";
+    std::string target_project_path = argc >= 3 ? GetStringArg(env, args[2]) : "";
+    uint64_t max_total_bytes = argc >= 4 ? GetUint64Arg(env, args[3], 0) : (500ULL * 1024ULL * 1024ULL);
+    uint64_t existing_bytes = argc >= 5 ? GetUint64Arg(env, args[4], 0) : 0;
+
+    CancelToken token = TaskScheduler::Instance().CancelRegistry().Register(task_id);
+    return EnqueueStringPromise(
+        env, "CopyDotGitIntoSandboxProject", false,
+        [task_id, src_dir_path, target_project_path, max_total_bytes, existing_bytes, token]() {
+            auto res = SandboxImporter::CopyDotGitIntoSandboxProject(
+                task_id, src_dir_path, target_project_path, max_total_bytes, existing_bytes,
+                token, EmitProgressToJs);
+            TaskScheduler::Instance().CancelRegistry().Unregister(task_id, token);
+            return res.ToJson();
+        });
+}
+
+napi_value NapiGitIsRuntimeAvailable(napi_env env, napi_callback_info) {
+    return MakeBool(env, GitService::Instance().IsRuntimeAvailable());
+}
+
+napi_value NapiGitInspectRepo(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    std::string root_path = argc >= 1 ? GetStringArg(env, args[0]) : "";
+
+    return EnqueueStringPromise(
+        env, "GitInspectRepo", true,
+        [root_path]() {
+            return GitService::Instance().InspectRepo(root_path);
+        });
+}
+
+napi_value NapiGitListCommits(napi_env env, napi_callback_info info) {
+    size_t argc = 5;
+    napi_value args[5] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    std::string root_path = argc >= 1 ? GetStringArg(env, args[0]) : "";
+    std::string ref_or_oid = argc >= 2 ? GetStringArg(env, args[1]) : "";
+    std::string rel_file_path = argc >= 3 ? GetStringArg(env, args[2]) : "";
+    uint32_t skip = argc >= 4 ? GetUint32Arg(env, args[3], 0) : 0;
+    uint32_t limit = argc >= 5 ? GetUint32Arg(env, args[4], 50) : 50;
+
+    return EnqueueStringPromise(
+        env, "GitListCommits", true,
+        [root_path, ref_or_oid, rel_file_path, skip, limit]() {
+            return GitService::Instance().ListCommits(root_path, ref_or_oid, rel_file_path, skip, limit);
+        });
+}
+
+napi_value NapiGitGetCommitDetail(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    std::string root_path = argc >= 1 ? GetStringArg(env, args[0]) : "";
+    std::string commit_oid = argc >= 2 ? GetStringArg(env, args[1]) : "";
+
+    return EnqueueStringPromise(
+        env, "GitGetCommitDetail", true,
+        [root_path, commit_oid]() {
+            return GitService::Instance().GetCommitDetail(root_path, commit_oid);
+        });
+}
+
+napi_value NapiGitDiffCommitFile(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value args[4] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    std::string root_path = argc >= 1 ? GetStringArg(env, args[0]) : "";
+    std::string commit_oid = argc >= 2 ? GetStringArg(env, args[1]) : "";
+    std::string rel_path = argc >= 3 ? GetStringArg(env, args[2]) : "";
+    uint32_t context_lines = argc >= 4 ? GetUint32Arg(env, args[3], 3) : 3;
+
+    return EnqueueStringPromise(
+        env, "GitDiffCommitFile", true,
+        [root_path, commit_oid, rel_path, context_lines]() {
+            return GitService::Instance().DiffCommitFile(root_path, commit_oid, rel_path, context_lines);
+        });
+}
+
+napi_value NapiGitDiffRefs(napi_env env, napi_callback_info info) {
+    size_t argc = 5;
+    napi_value args[5] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    std::string root_path = argc >= 1 ? GetStringArg(env, args[0]) : "";
+    std::string base_ref_or_oid = argc >= 2 ? GetStringArg(env, args[1]) : "";
+    std::string target_ref_or_oid = argc >= 3 ? GetStringArg(env, args[2]) : "";
+    std::string rel_path = argc >= 4 ? GetStringArg(env, args[3]) : "";
+    uint32_t context_lines = argc >= 5 ? GetUint32Arg(env, args[4], 3) : 3;
+
+    return EnqueueStringPromise(
+        env, "GitDiffRefs", true,
+        [root_path, base_ref_or_oid, target_ref_or_oid, rel_path, context_lines]() {
+            return GitService::Instance().DiffRefs(
+                root_path, base_ref_or_oid, target_ref_or_oid, rel_path, context_lines);
+        });
+}
+
+napi_value NapiGitWorkingTreeStatus(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    std::string root_path = argc >= 1 ? GetStringArg(env, args[0]) : "";
+    uint32_t max_entries = argc >= 2 ? GetUint32Arg(env, args[1], 2000) : 2000;
+
+    return EnqueueStringPromise(
+        env, "GitWorkingTreeStatus", true,
+        [root_path, max_entries]() {
+            return GitService::Instance().WorkingTreeStatus(root_path, max_entries);
+        });
+}
+
+napi_value NapiGitDiffWorkingFile(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value args[3] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    std::string root_path = argc >= 1 ? GetStringArg(env, args[0]) : "";
+    std::string rel_path = argc >= 2 ? GetStringArg(env, args[1]) : "";
+    uint32_t context_lines = argc >= 3 ? GetUint32Arg(env, args[2], 3) : 3;
+
+    return EnqueueStringPromise(
+        env, "GitDiffWorkingFile", true,
+        [root_path, rel_path, context_lines]() {
+            return GitService::Instance().DiffWorkingFile(root_path, rel_path, context_lines);
+        });
+}
+
+napi_value NapiSetViewportGitGutterMarkers(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value args[3] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    std::string doc_key = argc >= 1 ? GetStringArg(env, args[0]) : "";
+    std::string markers_json = argc >= 2 ? GetStringArg(env, args[1]) : "[]";
+    int32_t pane_id = GetOptionalPaneIdArg(env, argc, args, 2, 0);
+
+    CodeDisplayCanvasManager::Instance().GetByPaneId(pane_id).SetGitGutterMarkers(doc_key, markers_json);
+    return MakeUndefined(env);
+}
+
+// ----------------------------------------------------------------------------
+// Phase 2 Git (Tier 3): In-Memory Historical Blob Snapshot & Line-Level Blame
+// ----------------------------------------------------------------------------
+napi_value NapiGitReadBlobAtCommit(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value args[4] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    std::string root_path = argc >= 1 ? GetStringArg(env, args[0]) : "";
+    std::string commit_oid = argc >= 2 ? GetStringArg(env, args[1]) : "";
+    std::string rel_path = argc >= 3 ? GetStringArg(env, args[2]) : "";
+    uint64_t max_bytes = argc >= 4 ? GetUint64Arg(env, args[3], 10ULL * 1024ULL * 1024ULL)
+                                   : (10ULL * 1024ULL * 1024ULL);
+
+    return EnqueueStringPromise(
+        env, "GitReadBlobAtCommit", true,
+        [root_path, commit_oid, rel_path, max_bytes]() {
+            return GitService::Instance().ReadBlobAtCommit(root_path, commit_oid, rel_path, max_bytes);
+        });
+}
+
+napi_value NapiGitBlameFile(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value args[4] {};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    std::string root_path = argc >= 1 ? GetStringArg(env, args[0]) : "";
+    std::string rev_or_null = argc >= 2 ? GetStringArg(env, args[1]) : "";
+    std::string rel_path = argc >= 3 ? GetStringArg(env, args[2]) : "";
+    uint32_t max_commits = argc >= 4 ? GetUint32Arg(env, args[3], 2000) : 2000;
+
+    return EnqueueStringPromise(
+        env, "GitBlameFile", false,
+        [root_path, rev_or_null, rel_path, max_commits]() {
+            return GitService::Instance().BlameFile(root_path, rev_or_null, rel_path, max_commits);
+        });
+}
+
 EXTERN_C_START
 static napi_value InitModule(napi_env env, napi_value exports) {
     napi_property_descriptor desc[] = {
@@ -990,6 +1259,21 @@ static napi_value InitModule(napi_env env, napi_value exports) {
         {"querySemanticDefinition", nullptr, NapiQuerySemanticDefinition, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"querySemanticImplementation", nullptr, NapiQuerySemanticImplementation, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"querySemanticReferences", nullptr, NapiQuerySemanticReferences, nullptr, nullptr, nullptr, napi_default, nullptr},
+        // Phase 1 Git (11)
+        {"measureDotGitDirectory", nullptr, NapiMeasureDotGitDirectory, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"copyDotGitIntoSandboxProject", nullptr, NapiCopyDotGitIntoSandboxProject, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"gitIsRuntimeAvailable", nullptr, NapiGitIsRuntimeAvailable, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"gitInspectRepo", nullptr, NapiGitInspectRepo, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"gitListCommits", nullptr, NapiGitListCommits, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"gitGetCommitDetail", nullptr, NapiGitGetCommitDetail, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"gitDiffCommitFile", nullptr, NapiGitDiffCommitFile, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"gitDiffRefs", nullptr, NapiGitDiffRefs, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"gitWorkingTreeStatus", nullptr, NapiGitWorkingTreeStatus, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"gitDiffWorkingFile", nullptr, NapiGitDiffWorkingFile, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setViewportGitGutterMarkers", nullptr, NapiSetViewportGitGutterMarkers, nullptr, nullptr, nullptr, napi_default, nullptr},
+        // Phase 2 Git Tier 3 (2)
+        {"gitReadBlobAtCommit", nullptr, NapiGitReadBlobAtCommit, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"gitBlameFile", nullptr, NapiGitBlameFile, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
 
@@ -998,7 +1282,14 @@ static napi_value InitModule(napi_env env, napi_value exports) {
     if (napi_get_named_property(env, exports, OH_NATIVE_XCOMPONENT_OBJ, &export_instance) == napi_ok && export_instance) {
         OH_NativeXComponent* native_xcomp = nullptr;
         if (napi_unwrap(env, export_instance, reinterpret_cast<void**>(&native_xcomp)) == napi_ok && native_xcomp) {
-            CodeDisplayCanvas::Instance().BindXComponent(native_xcomp);
+            char id_buf[OH_XCOMPONENT_ID_LEN_MAX + 1] = {0};
+            uint64_t id_len = OH_XCOMPONENT_ID_LEN_MAX + 1;
+            std::string surface_id = "cr_code_surface";
+            if (OH_NativeXComponent_GetXComponentId(native_xcomp, id_buf, &id_len) == OH_NATIVEXCOMPONENT_RESULT_SUCCESS && id_len > 0) {
+                id_buf[OH_XCOMPONENT_ID_LEN_MAX] = '\0';
+                surface_id.assign(id_buf);
+            }
+            CodeDisplayCanvasManager::Instance().BindXComponent(surface_id, native_xcomp);
         }
     }
     return exports;

@@ -1,10 +1,13 @@
 import {
+  ProjectDescriptor,
   ProjectSearchFileGroup,
   ProjectSearchMatchItem,
   ProjectSearchState
 } from '../model/WorkspaceModels';
 import {
+  UI_KEY_ACTIVE_PROJECT,
   UI_KEY_PROJECT_SEARCH,
+  UI_KEY_SAFE_BOTTOM_VP,
   WORKSPACE_REVISION_KEY,
   WorkspaceStore
 } from '../state/WorkspaceStore';
@@ -74,7 +77,7 @@ struct ProjectSearchGroupHeaderView {
 
       SymbolGlyph($r('sys.symbol.doc_plaintext'))
         .fontSize(13)
-        .fontColor([this.getPalette().accentPrimary])
+        .fontColor([this.getPalette().accentText])
         .width(15)
 
       Text(this.relPath)
@@ -106,6 +109,7 @@ struct ProjectSearchGroupHeaderView {
 @Component
 export struct ProjectSearchPanel {
   @StorageLink(THEME_COLOR_MODE_KEY) colorMode: number = 0;
+  @StorageLink(UI_KEY_ACTIVE_PROJECT) activeProject: ProjectDescriptor | null = null;
   @StorageLink(UI_KEY_PROJECT_SEARCH) projectSearch: ProjectSearchState = {
     query: '',
     caseSensitive: true,
@@ -127,6 +131,7 @@ export struct ProjectSearchPanel {
     truncated: false,
     groups: []
   };
+  @StorageLink(UI_KEY_SAFE_BOTTOM_VP) safeBottomVp: number = 0;
   @Prop isTouchCompact: boolean = false;
   @Prop showCloseDrawerBtn: boolean = false;
 
@@ -233,7 +238,7 @@ export struct ProjectSearchPanel {
     Column() {
       // Header (36vp)
       Row({ space: 6 }) {
-        Text('全项目文本搜索')
+        Text('当前项目文本搜索')
           .fontSize(12)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.getPalette().textPrimary)
@@ -266,7 +271,7 @@ export struct ProjectSearchPanel {
         Row({ space: 5 }) {
           TextInput({
             text: this.projectSearch.query,
-            placeholder: '输入全项目搜索子串...'
+            placeholder: '在当前项目中搜索子串...'
           })
             .layoutWeight(1)
             .height(32)
@@ -297,7 +302,7 @@ export struct ProjectSearchPanel {
             )
             .fontColor(
               this.projectSearch.caseSensitive
-                ? this.getPalette().accentPrimary
+                ? this.getPalette().accentText
                 : this.getPalette().textSecondary
             )
             .border({
@@ -330,14 +335,18 @@ export struct ProjectSearchPanel {
         // Scope & Subdirectory Penetration Controls (AT-SCOPE-02)
         Row({ space: 6 }) {
           if (this.projectSearch.subDirOverride.length === 0) {
-            Text('默认范围: 全项目 (排除构建依赖/.gitignore)')
+            Text(
+              this.activeProject !== null
+                ? `仅限当前项目「${this.activeProject.displayName}」(排除构建/.gitignore)`
+                : '仅限当前打开项目 (排除构建依赖/.gitignore)'
+            )
               .fontSize(10)
               .fontColor(this.getPalette().textSecondary)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
           } else {
-            Text(`子目录穿透: ${this.projectSearch.subDirOverride}`)
+            Text(`当前项目子目录: ${this.projectSearch.subDirOverride}`)
               .fontSize(10)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.getPalette().badgeSandboxText)
@@ -348,7 +357,7 @@ export struct ProjectSearchPanel {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
 
-            Button('× 恢复全项目')
+            Button('× 恢复当前项目')
               .type(ButtonType.Normal)
               .height(22)
               .fontSize(10)
@@ -396,7 +405,7 @@ export struct ProjectSearchPanel {
             )
             .fontColor(
               this.projectSearch.subDirPickerOpen
-                ? this.getPalette().accentPrimary
+                ? this.getPalette().accentText
                 : this.getPalette().textPrimary
             )
             .border({ width: 1, color: this.getPalette().borderSubtle, radius: 5 })
@@ -428,12 +437,12 @@ export struct ProjectSearchPanel {
                       Row({ space: 6 }) {
                         SymbolGlyph($r('sys.symbol.folder'))
                           .fontSize(12)
-                          .fontColor([this.getPalette().accentPrimary])
+                          .fontColor([this.getPalette().accentText])
                         Text(dirPath)
                           .fontSize(11)
                           .fontColor(
                             this.projectSearch.subDirOverride === dirPath
-                              ? this.getPalette().accentPrimary
+                              ? this.getPalette().accentText
                               : this.getPalette().textPrimary
                           )
                           .maxLines(1)
@@ -543,11 +552,15 @@ export struct ProjectSearchPanel {
         !this.projectSearch.hasSearched
       ) {
         Column({ space: 6 }) {
-          Text('全项目纯文本子串检索')
+          Text('当前项目纯文本子串检索')
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.getPalette().textSecondary)
-          Text('默认排除构建产物与 .gitignore 目录；可通过「指定子目录路径」穿透检索构建或隐藏目录。')
+          Text(
+            this.activeProject !== null
+              ? `仅在当前打开项目「${this.activeProject.displayName}」内检索（不跨历史项目）；可通过「指定子目录路径」穿透构建或隐藏目录。`
+              : '仅在当前打开项目内检索，默认排除构建产物与 .gitignore 目录。'
+          )
             .fontSize(11)
             .fontColor(this.getPalette().textMuted)
             .textAlign(TextAlign.Center)
@@ -598,6 +611,7 @@ export struct ProjectSearchPanel {
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)
+        .contentEndOffset(this.safeBottomVp)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
     }

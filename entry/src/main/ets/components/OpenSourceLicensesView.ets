@@ -26,6 +26,7 @@ const MIT_LICENSE_FULL_TEXT: string = [
   '',
   'Copyright (c) 2018-2026 Tree-sitter Contributors / Max Brunsfeld',
   'Copyright (c) 2024-2026 Boshen & oxc Contributors (oxc / oxc_resolver)',
+  'Copyright (c) 2020-2026 Sebastian Thiel & gitoxide Contributors (gix)',
   '',
   'Permission is hereby granted, free of charge, to any person obtaining a copy',
   'of this software and associated documentation files (the "Software"), to deal',
@@ -344,6 +345,14 @@ const COMPONENT_INVENTORY: Array<ThirdPartyComponentItem> = [
     license: 'MIT License',
     licenseIndex: 0,
     details: 'JavaScript / TypeScript / TSX 高性能模块解析与前端工程引用解析支持'
+  },
+  {
+    id: 'gitoxide',
+    name: 'gitoxide (gix)',
+    version: 'v0.70',
+    license: 'MIT OR Apache-2.0',
+    licenseIndex: 0,
+    details: '纯离线只读本地 Git 仓库引擎（提交日志、分支/标签、Unified Diff、工作区变更检测，零网络与零写盘）'
   }
 ];
 
@@ -352,7 +361,7 @@ const LICENSE_DOCUMENTS: Array<LicenseDocumentItem> = [
     id: 'mit',
     title: 'MIT License',
     spdxId: 'MIT',
-    scopeSummary: '适用于 Tree-sitter (v0.27.3)、11 种语言语法解析器、oxc (0.164.0) 与 oxc_resolver (11.25.1)',
+    scopeSummary: '适用于 Tree-sitter (v0.27.3)、11 种语言语法解析器、oxc (0.164.0)、oxc_resolver (11.25.1) 与 gitoxide / gix (v0.70)',
     fullText: MIT_LICENSE_FULL_TEXT
   },
   {
@@ -364,9 +373,9 @@ const LICENSE_DOCUMENTS: Array<LicenseDocumentItem> = [
   },
   {
     id: 'apache2-llvm',
-    title: 'Apache License 2.0 WITH LLVM-exception',
-    spdxId: 'Apache-2.0 WITH LLVM-exception',
-    scopeSummary: '适用于 LLVM / libclang (19.1.7)',
+    title: 'Apache License 2.0 (含 LLVM-exception)',
+    spdxId: 'Apache-2.0 / Apache-2.0 WITH LLVM-exception',
+    scopeSummary: '适用于 LLVM / libclang (19.1.7) 与 gitoxide / gix (v0.70，Apache-2.0 部分)',
     fullText: APACHE_2_WITH_LLVM_EXCEPTION_FULL_TEXT
   },
   {
@@ -393,9 +402,9 @@ export struct OpenSourceLicensesView {
       Row({ space: 10 }) {
         SymbolGlyph($r('sys.symbol.info_circle'))
           .fontSize(22)
-          .fontColor([this.getPalette().accentPrimary])
+          .fontColor([this.getPalette().accentText])
         Column({ space: 2 }) {
-          Text('CodeReader v0.1.0')
+          Text('CodeReader v1.1.2')
             .fontSize(17)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.getPalette().textPrimary)
@@ -558,7 +567,7 @@ export struct OpenSourceLicensesView {
             Text(comp.license)
               .fontSize(11)
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.getPalette().accentPrimary)
+              .fontColor(this.getPalette().accentText)
               .padding({ left: 8, right: 8, top: 3, bottom: 3 })
               .backgroundColor(this.getPalette().accentPrimarySubtle)
               .borderRadius(4)
@@ -606,7 +615,7 @@ export struct OpenSourceLicensesView {
           Row({ space: 10 }) {
             SymbolGlyph($r('sys.symbol.chevron_right'))
               .fontSize(13)
-              .fontColor([this.getPalette().accentPrimary])
+              .fontColor([this.getPalette().accentText])
               .width(14)
               .rotate({ angle: this.expandedLicenseIndex === index ? 90 : 0 })
               .animation(LOCAL_STATE_ANIM)

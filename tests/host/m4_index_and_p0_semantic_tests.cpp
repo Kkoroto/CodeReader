@@ -1,5 +1,6 @@
 #include <chrono>
 #include <cstdio>
+#include <dirent.h>
 #include <fcntl.h>
 #include <iostream>
 #include <string>
@@ -9,8 +10,11 @@
 #include <vector>
 
 #include "common/fs_util.h"
+#include "git/git_service.h"
 #include "index/sqlite_index_store.h"
+#include "search_nav/project_text_search.h"
 #include "semantic/semantic_service.h"
+#include "vfs/sandbox_importer.h"
 
 namespace {
 
@@ -462,6 +466,171 @@ void RunCSharpGoldenAndIncrementalTests(TestRunner& t, const std::string& scratc
             "Concurrent read-only WAL lookup view reads Hero cleanly");
 }
 
+void RunProjectSearchIsolationAndGitScaffoldTests(TestRunner& t, const std::string& scratch) {
+    std::string files_dir = scratch + "/iso_files";
+    std::string proj_a = scratch + "/proj_alpha";
+    std::string proj_b = scratch + "/proj_beta";
+    codereader::fs::MkdirRecursive(files_dir);
+    codereader::fs::MkdirRecursive(proj_a);
+    codereader::fs::MkdirRecursive(proj_b);
+
+    WriteText(proj_a + "/alpha.cs",
+              "namespace AlphaOnly {\n"
+              "    public class AlphaUniqueSymbol {\n"
+              "        public void SharedTokenMethod() { var tag = \"SHARED_SEARCH_NEEDLE_ALPHA\"; }\n"
+              "    }\n"
+              "}\n");
+    WriteText(proj_b + "/beta.cs",
+              "namespace BetaOnly {\n"
+              "    public class BetaUniqueSymbol {\n"
+              "        public void SharedTokenMethod() { var tag = \"SHARED_SEARCH_NEEDLE_BETA\"; }\n"
+              "    }\n"
+              "}\n");
+
+    auto& svc = SemanticService::Instance();
+    auto idx_a = svc.StartProjectSemanticIndex("iso_a", "proj_iso_a", proj_a, files_dir, true);
+    auto idx_b = svc.StartProjectSemanticIndex("iso_b", "proj_iso_b", proj_b, files_dir, true);
+    t.Check(idx_a.ok && idx_b.ok, "Both sibling projects indexed cleanly into isolated DBs");
+
+    // 1. Symbol search strictly isolated to current project
+    auto sym_a_beta = svc.SearchProjectSymbols("proj_iso_a", files_dir, "BetaUniqueSymbol", true, 20);
+    auto sym_a_alpha = svc.SearchProjectSymbols("proj_iso_a", files_dir, "AlphaUniqueSymbol", true, 20);
+    auto sym_b_alpha = svc.SearchProjectSymbols("proj_iso_b", files_dir, "AlphaUniqueSymbol", true, 20);
+    t.Check(sym_a_beta.ok && sym_a_beta.total_matches == 0 &&
+                sym_a_alpha.ok && sym_a_alpha.total_matches == 1 &&
+                sym_b_alpha.ok && sym_b_alpha.total_matches == 0,
+            "Symbol search returns zero cross-project matches across sibling indexed projects");
+
+    // 2. Full-project text search strictly isolated to current project root
+    auto txt_a = codereader::search_nav::ProjectTextSearch::SearchProject(
+        "txt_a", proj_a, "SHARED_SEARCH_NEEDLE", true, "", 100);
+    t.Check(txt_a.ok && txt_a.total_matches == 1 && txt_a.items.size() == 1 &&
+                txt_a.items[0].rel_path == "alpha.cs",
+            "Project text search scans strictly inside active project root only");
+
+    // 3. Root-path mismatch guard purges stale symbols if same projectId ever points to a new directory
+    auto reidx_swap = svc.StartProjectSemanticIndex("iso_swap", "proj_iso_a", proj_b, files_dir, false);
+    auto sym_after_swap_old = svc.SearchProjectSymbols("proj_iso_a", files_dir, "AlphaUniqueSymbol", true, 20);
+    auto sym_after_swap_new = svc.SearchProjectSymbols("proj_iso_a", files_dir, "BetaUniqueSymbol", true, 20);
+    t.Check(reidx_swap.ok && !reidx_swap.reused_cached_index &&
+                sym_after_swap_old.total_matches == 0 && sym_after_swap_new.total_matches == 1,
+            "Changed rootPath on existing projectId forces clean index reset with 0 stale symbols");
+
+    // 4. Phase 1 GitService scaffold: .git size scanner & graceful unavailable behavior
+    codereader::fs::MkdirRecursive(proj_a + "/.git/objects");
+    std::string fake_pack(4096, 'P');
+    WriteBytes(proj_a + "/.git/objects/pack0.pack", fake_pack.data(), fake_pack.size());
+    auto git_stats = codereader::git::GitService::MeasureDotGitDirectory(proj_a, 0);
+    t.Check(git_stats.has_dot_git && !git_stats.is_git_file &&
+                git_stats.dot_git_files == 1 && git_stats.dot_git_bytes == 4096,
+            "GitService::MeasureDotGitDirectory measures .git size accurately without modification");
+
+    auto no_git_stats = codereader::git::GitService::MeasureDotGitDirectory(proj_b, 0);
+    t.Check(!no_git_stats.has_dot_git && no_git_stats.dot_git_bytes == 0,
+            "GitService::MeasureDotGitDirectory reports hasDotGit=false for non-git folders");
+
+    auto& git_svc = codereader::git::GitService::Instance();
+    git_svc.SetLibraryPathOverride("/nonexistent/libcodereader_git_ffi.so");
+    std::string unavail = git_svc.InspectRepo(proj_a);
+    t.Check(!git_svc.IsRuntimeAvailable() && unavail.find("\"available\":false") != std::string::npos,
+            "GitService degrades cleanly when libcodereader_git_ffi.so is not yet bundled");
+
+    // 5. Phase 1 Two-phase .git SandboxImporter tests (skip_dot_git + CopyDotGitIntoSandboxProject)
+    using codereader::vfs::ImportErrorCode;
+    using codereader::vfs::SandboxImporter;
+
+    std::string two_phase_files = scratch + "/two_phase_sandbox";
+    codereader::fs::MkdirRecursive(two_phase_files);
+
+    auto phase1_res = SandboxImporter::CopyDirectoryToSandbox(
+        "tp_body_1", proj_a, two_phase_files, "alpha_phase1", 10ULL * 1024ULL * 1024ULL,
+        nullptr, nullptr, 0, true /* skip_dot_git */);
+    t.Check(phase1_res.ok &&
+                codereader::fs::PathExists(phase1_res.project_path + "/alpha.cs") &&
+                !codereader::fs::PathExists(phase1_res.project_path + "/.git"),
+            "CopyDirectoryToSandbox(skip_dot_git=true) copies body files and strictly omits .git");
+
+    // Helper to check for any .staging_git_* leftover inside a directory
+    auto has_staging_git_leftover = [](const std::string& dir) -> bool {
+        DIR* d = ::opendir(dir.c_str());
+        if (!d) return false;
+        bool found = false;
+        struct dirent* ent = nullptr;
+        while ((ent = ::readdir(d)) != nullptr) {
+            if (std::string(ent->d_name).rfind(".staging_git_", 0) == 0) {
+                found = true;
+                break;
+            }
+        }
+        ::closedir(d);
+        return found;
+    };
+
+    // Over-limit case 1: existing_bytes already >= max_total_bytes -> SIZE_LIMIT_EXCEEDED with 0 writes
+    auto over_existing = SandboxImporter::CopyDotGitIntoSandboxProject(
+        "tp_git_over0", proj_a, phase1_res.project_path, 1024, 1024, nullptr, nullptr, 0);
+    t.Check(!over_existing.ok &&
+                over_existing.error_code == ImportErrorCode::SIZE_LIMIT_EXCEEDED &&
+                codereader::fs::PathExists(phase1_res.project_path + "/alpha.cs") &&
+                !codereader::fs::PathExists(phase1_res.project_path + "/.git") &&
+                !has_staging_git_leftover(phase1_res.project_path),
+            "CopyDotGitIntoSandboxProject fails immediately with SIZE_LIMIT_EXCEEDED when existing >= max");
+
+    // Over-limit case 2: existing_bytes + .git (4096) >= max_total_bytes (4200) -> SIZE_LIMIT_EXCEEDED, clean target
+    auto over_res = SandboxImporter::CopyDotGitIntoSandboxProject(
+        "tp_git_over1", proj_a, phase1_res.project_path, 4200, phase1_res.total_bytes, nullptr, nullptr, 0);
+    t.Check(!over_res.ok &&
+                over_res.error_code == ImportErrorCode::SIZE_LIMIT_EXCEEDED &&
+                codereader::fs::PathExists(phase1_res.project_path + "/alpha.cs") &&
+                !codereader::fs::PathExists(phase1_res.project_path + "/.git") &&
+                !has_staging_git_leftover(phase1_res.project_path),
+            "CopyDotGitIntoSandboxProject enforces remaining byte quota and leaves body intact with 0 staging leftovers");
+
+    // Success case: sufficient quota copies .git atomically into target project directory
+    auto phase2_res = SandboxImporter::CopyDotGitIntoSandboxProject(
+        "tp_git_ok", proj_a, phase1_res.project_path, 10ULL * 1024ULL * 1024ULL,
+        phase1_res.total_bytes, nullptr, nullptr, 0);
+    t.Check(phase2_res.ok &&
+                phase2_res.project_path == phase1_res.project_path &&
+                phase2_res.total_files == 1 &&
+                phase2_res.total_bytes == 4096 &&
+                codereader::fs::PathExists(phase1_res.project_path + "/alpha.cs") &&
+                codereader::fs::PathExists(phase1_res.project_path + "/.git/objects/pack0.pack") &&
+                !has_staging_git_leftover(phase1_res.project_path),
+            "CopyDotGitIntoSandboxProject atomically copies .git into target project without disturbing body");
+
+    // Also verify regular .git pointer file (worktree/submodule) copy
+    std::string proj_wt = scratch + "/proj_worktree";
+    codereader::fs::MkdirRecursive(proj_wt);
+    WriteText(proj_wt + "/main.gd", "extends Node\n");
+    WriteText(proj_wt + "/.git", "gitdir: ../.git/worktrees/wt1\n");
+    auto wt_body = SandboxImporter::CopyDirectoryToSandbox(
+        "tp_wt_body", proj_wt, two_phase_files, "wt_phase1", 10ULL * 1024ULL * 1024ULL,
+        nullptr, nullptr, 0, true);
+    bool wt_omitted_git = !codereader::fs::PathExists(wt_body.project_path + "/.git");
+    auto wt_git = SandboxImporter::CopyDotGitIntoSandboxProject(
+        "tp_wt_git", proj_wt, wt_body.project_path, 10ULL * 1024ULL * 1024ULL,
+        wt_body.total_bytes, nullptr, nullptr, 0);
+    std::string copied_git_ptr;
+    t.Check(wt_body.ok && wt_omitted_git &&
+                wt_git.ok && wt_git.total_files == 1 &&
+                codereader::fs::ReadFileStringReadOnly(wt_body.project_path + "/.git", copied_git_ptr) &&
+                copied_git_ptr == "gitdir: ../.git/worktrees/wt1\n" &&
+                !has_staging_git_leftover(wt_body.project_path),
+            "CopyDotGitIntoSandboxProject supports regular .git worktree/submodule pointer file");
+
+    // Verify Phase 2 Tier 3 GitService methods degrade cleanly when FFI .so is absent on host
+    std::string blob_json = codereader::git::GitService::Instance().ReadBlobAtCommit(
+        proj_a, "HEAD", "alpha.cs", 1024 * 1024);
+    std::string blame_json = codereader::git::GitService::Instance().BlameFile(
+        proj_a, "HEAD", "alpha.cs", 2000);
+    t.Check(blob_json.find("\"ok\":false") != std::string::npos &&
+                blob_json.find("\"available\":false") != std::string::npos &&
+                blame_json.find("\"ok\":false") != std::string::npos &&
+                blame_json.find("\"available\":false") != std::string::npos,
+            "GitService Tier 3 ReadBlobAtCommit & BlameFile degrade cleanly when runtime .so absent");
+}
+
 } // namespace
 
 int main() {
@@ -473,6 +642,7 @@ int main() {
     RunSearchAndScopeTests(t, scratch);
     RunGdscriptGoldenTests(t, scratch);
     RunCSharpGoldenAndIncrementalTests(t, scratch);
+    RunProjectSearchIsolationAndGitScaffoldTests(t, scratch);
 
     codereader::fs::RemoveAllRecursive(scratch);
 

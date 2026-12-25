@@ -33,6 +33,9 @@ poc/build_host/
 poc/build_ohos_arm64/
 poc/dist/
 poc/third_party/
+poc/git_ffi/target/
+poc/git_ffi/out/
+poc/git_ffi/*.zip
 poc/harmony_hap/.hvigor/
 poc/harmony_hap/.hvigor_home/
 

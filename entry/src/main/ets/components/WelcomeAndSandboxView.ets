@@ -1,5 +1,6 @@
 import {
   AuthInvalidRecoveryState,
+  GitLargeImportPromptState,
   ImportProgressState,
   IndexFileStatItem,
   PendingDeleteConfirmState,
@@ -14,10 +15,12 @@ import {
 import {
   UI_KEY_ACTIVE_PROJECT,
   UI_KEY_AUTH_INVALID,
+  UI_KEY_GIT_LARGE_IMPORT_PROMPT,
   UI_KEY_IMPORT_PROGRESS,
   UI_KEY_MODE,
   UI_KEY_PENDING_DELETE,
   UI_KEY_REGISTRY,
+  UI_KEY_SAFE_BOTTOM_VP,
   UI_KEY_SANDBOX_STATS,
   UI_KEY_ZIP_CONFLICT,
   WorkspaceStore
@@ -59,6 +62,7 @@ export struct WelcomeAndSandboxView {
     rootFsPath: '',
     reason: ''
   };
+  @StorageLink(UI_KEY_SAFE_BOTTOM_VP) safeBottomVp: number = 0;
   @Prop isCompact: boolean = false;
   @State activeSubTab: number = 0; // 0 = Welcome & History, 1 = Sandbox Storage Management, 2 = About & Open-Source Licenses
   @State subTabTransitionDir: number = 1;
@@ -193,7 +197,7 @@ export struct WelcomeAndSandboxView {
         Row({ space: 10 }) {
           SymbolGlyph($r('sys.symbol.folder_badge_plus'))
             .fontSize(24)
-            .fontColor([this.getPalette().accentPrimary])
+            .fontColor([this.getPalette().accentText])
           Text('打开项目文件夹')
             .fontSize(15)
             .fontWeight(FontWeight.Bold)
@@ -205,7 +209,7 @@ export struct WelcomeAndSandboxView {
             Text('打开中...')
               .fontSize(11)
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.getPalette().accentPrimary)
+              .fontColor(this.getPalette().accentText)
           }
         }
         .width('100%')
@@ -220,7 +224,7 @@ export struct WelcomeAndSandboxView {
           .fontSize(12)
           .fontColor(
             this.openingPickerKind === 'FOLDER'
-              ? this.getPalette().accentPrimary
+              ? this.getPalette().accentText
               : this.getPalette().textSecondary
           )
           .width('100%')
@@ -274,7 +278,7 @@ export struct WelcomeAndSandboxView {
             Text('打开中...')
               .fontSize(11)
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.getPalette().accentPrimary)
+              .fontColor(this.getPalette().accentText)
           }
         }
         .width('100%')
@@ -287,7 +291,7 @@ export struct WelcomeAndSandboxView {
           .fontSize(12)
           .fontColor(
             this.openingPickerKind === 'ZIP'
-              ? this.getPalette().accentPrimary
+              ? this.getPalette().accentText
               : this.getPalette().textSecondary
           )
           .width('100%')
@@ -469,7 +473,7 @@ export struct WelcomeAndSandboxView {
             .height(34)
             .fontSize(12)
             .backgroundColor(this.getPalette().bgRailAndTabbar)
-            .fontColor(this.getPalette().accentPrimary)
+            .fontColor(this.getPalette().accentText)
             .border({ width: 1, color: this.getPalette().borderSubtle, radius: 6 })
             .onClick(() => {
               this.getStore().refreshSandboxStats();
@@ -607,21 +611,45 @@ export struct WelcomeAndSandboxView {
             // Top header + return buttons when invoked from an active project
             if (this.isCompact) {
               Column({ space: 10 }) {
-                Column({ space: 2 }) {
-                  Text('CodeReader')
-                    .fontSize(20)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(this.getPalette().textPrimary)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text('纯离线 · 双层物理只读 · 多语言源码阅读工作台')
-                    .fontSize(11)
-                    .fontColor(this.getPalette().textSecondary)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Row({ space: 8 }) {
+                  Column({ space: 2 }) {
+                    Text('CodeReader')
+                      .fontSize(20)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.getPalette().textPrimary)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text('纯离线 · 双层物理只读 · 多语言源码阅读工作台')
+                      .fontSize(11)
+                      .fontColor(this.getPalette().textSecondary)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    SymbolGlyph(
+                      this.getPalette().isDark ? $r('sys.symbol.moon') : $r('sys.symbol.sun_max')
+                    )
+                      .fontSize(18)
+                      .fontColor([
+                        this.getPalette().isDark ? this.getPalette().accentText : '#D97706'
+                      ])
+                  }
+                  .width(34)
+                  .height(34)
+                  .padding(0)
+                  .backgroundColor(this.getPalette().bgCard)
+                  .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+                  .borderRadius(8)
+                  .animation(LOCAL_COLOR_ANIM)
+                  .onClick(() => {
+                    this.getStore().toggleThemeColorMode();
+                  })
                 }
                 .width('100%')
-                .alignItems(HorizontalAlign.Start)
+                .alignItems(VerticalAlign.Center)
 
                 if (this.activeProject !== null && this.mode === 'PROJECT_ACTIVE') {
                   Row({ space: 8 }) {
@@ -688,8 +716,8 @@ export struct WelcomeAndSandboxView {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
 
-                if (this.activeProject !== null && this.mode === 'PROJECT_ACTIVE') {
-                  Row({ space: 8 }) {
+                Row({ space: 8 }) {
+                  if (this.activeProject !== null && this.mode === 'PROJECT_ACTIVE') {
                     Button({ type: ButtonType.Normal, stateEffect: true }) {
                       Text('关闭当前项目')
                         .fontSize(12)
@@ -729,6 +757,26 @@ export struct WelcomeAndSandboxView {
                       s.setSandboxViewVisible(false);
                     })
                   }
+
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    SymbolGlyph(
+                      this.getPalette().isDark ? $r('sys.symbol.moon') : $r('sys.symbol.sun_max')
+                    )
+                      .fontSize(18)
+                      .fontColor([
+                        this.getPalette().isDark ? this.getPalette().accentText : '#D97706'
+                      ])
+                  }
+                  .width(34)
+                  .height(34)
+                  .padding(0)
+                  .backgroundColor(this.getPalette().bgCard)
+                  .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+                  .borderRadius(8)
+                  .animation(LOCAL_COLOR_ANIM)
+                  .onClick(() => {
+                    this.getStore().toggleThemeColorMode();
+                  })
                 }
               }
               .width('100%')
@@ -822,7 +870,12 @@ export struct WelcomeAndSandboxView {
           }
           .width('100%')
           .constraintSize({ maxWidth: 880 })
-          .padding(this.isCompact ? 14 : 24)
+          .padding({
+            left: this.isCompact ? 14 : 24,
+            right: this.isCompact ? 14 : 24,
+            top: this.isCompact ? 14 : 24,
+            bottom: (this.isCompact ? 14 : 24) + this.safeBottomVp
+          })
         }
         .width('100%')
         .height('100%')
@@ -869,6 +922,19 @@ export struct WorkspaceModalsOverlay {
     sandboxFolderName: '',
     bytes: 0
   };
+  @StorageLink(UI_KEY_GIT_LARGE_IMPORT_PROMPT) gitLargeImportPrompt: GitLargeImportPromptState = {
+    visible: false,
+    projectName: '',
+    dotGitBytes: 0,
+    dotGitFiles: 0,
+    bodyCopyRunning: false,
+    bodyCopyDone: false,
+    bodyFilesDone: 0,
+    bodyFilesTotal: 0,
+    bodyBytesDone: 0,
+    bodyBytesTotal: 0,
+    bodyCurrentFile: ''
+  };
 
   private getStore(): WorkspaceStore {
     return WorkspaceStore.getInstance();
@@ -894,9 +960,35 @@ export struct WorkspaceModalsOverlay {
     return 0;
   }
 
+  private computeLargeGitBodyProgressPercent(): number {
+    if (this.gitLargeImportPrompt.bodyCopyDone) {
+      return 100;
+    }
+    if (this.gitLargeImportPrompt.bodyBytesTotal > 0) {
+      return Math.min(
+        100,
+        Math.round(
+          (this.gitLargeImportPrompt.bodyBytesDone * 100) /
+            this.gitLargeImportPrompt.bodyBytesTotal
+        )
+      );
+    }
+    if (this.gitLargeImportPrompt.bodyFilesTotal > 0) {
+      return Math.min(
+        100,
+        Math.round(
+          (this.gitLargeImportPrompt.bodyFilesDone * 100) /
+            this.gitLargeImportPrompt.bodyFilesTotal
+        )
+      );
+    }
+    return 0;
+  }
+
   build() {
     if (
       this.importProgress.visible ||
+      this.gitLargeImportPrompt.visible ||
       this.zipConflict.visible ||
       this.pendingDeleteConfirm.visible
     ) {
@@ -1127,6 +1219,137 @@ export struct WorkspaceModalsOverlay {
             }
             .width('90%')
             .constraintSize({ maxWidth: 420 })
+            .padding(18)
+            .backgroundColor(this.getPalette().bgOverlayMenu)
+            .border({ width: 1, color: this.getPalette().borderSubtle, radius: 12 })
+            .shadow({ radius: 20, color: '#55000000', offsetY: 6 })
+            .transition(createDialogCardTransition())
+          }
+          .width('100%')
+          .height('100%')
+          .transition(createModalOverlayShellTransition())
+        }
+        // 4. Phone Large .git Lightweight Import Prompt Dialog (Concurrent Non-.git Body Copy)
+        if (this.gitLargeImportPrompt.visible) {
+          Stack({ alignContent: Alignment.Center }) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundColor('#88000000')
+              .transition(createModalScrimTransition())
+
+            Column({ space: 12 }) {
+              Row({ space: 8 }) {
+                SymbolGlyph($r('sys.symbol.warning'))
+                  .fontSize(20)
+                  .fontColor([this.getPalette().bannerWarnText])
+                Text('检测到大型 Git 仓库历史')
+                  .fontSize(16)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.getPalette().textPrimary)
+                  .layoutWeight(1)
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+
+              Text(
+                `项目「${this.gitLargeImportPrompt.projectName}」的 .git 目录体积约 ${formatByteSize(this.gitLargeImportPrompt.dotGitBytes)}（${this.gitLargeImportPrompt.dotGitFiles} 个文件）。`
+              )
+                .fontSize(13)
+                .fontColor(this.getPalette().textSecondary)
+                .width('100%')
+                .lineHeight(19)
+
+              // Live background body-copy status card
+              Column({ space: 8 }) {
+                if (this.gitLargeImportPrompt.bodyCopyDone) {
+                  Text(
+                    `✓ 项目源码本体已复制完成（${this.gitLargeImportPrompt.bodyFilesDone} 个文件，${formatByteSize(this.gitLargeImportPrompt.bodyBytesDone)}），选择「轻量化浏览」可立即打开！`
+                  )
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.getPalette().bannerInfoText)
+                    .width('100%')
+                    .lineHeight(18)
+                } else {
+                  Text('正在后台为您并行复制项目源码本体（跳过 .git）...')
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.getPalette().bannerInfoText)
+                    .width('100%')
+
+                  Progress({
+                    value: this.computeLargeGitBodyProgressPercent(),
+                    total: 100,
+                    type: ProgressType.Linear
+                  })
+                    .width('100%')
+                    .height(6)
+                    .color(this.getPalette().accentPrimary)
+
+                  Text(
+                    `${this.gitLargeImportPrompt.bodyFilesDone} / ${this.gitLargeImportPrompt.bodyFilesTotal} 文件 · ${formatByteSize(this.gitLargeImportPrompt.bodyBytesDone)}`
+                  )
+                    .fontSize(11)
+                    .fontColor(this.getPalette().textSecondary)
+                    .width('100%')
+
+                  if (this.gitLargeImportPrompt.bodyCurrentFile.length > 0) {
+                    Text(`当前: ${this.gitLargeImportPrompt.bodyCurrentFile}`)
+                      .fontSize(10)
+                      .fontFamily('monospace')
+                      .fontColor(this.getPalette().textMuted)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                  }
+                }
+              }
+              .width('100%')
+              .padding(12)
+              .backgroundColor(this.getPalette().bannerInfoBg)
+              .border({ width: 1, color: this.getPalette().bannerInfoBorder, radius: 8 })
+
+              Button('轻量化浏览（推荐 · 跳过 .git）')
+                .type(ButtonType.Normal)
+                .width('100%')
+                .height(40)
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .backgroundColor(this.getPalette().accentPrimary)
+                .fontColor('#FFFFFF')
+                .borderRadius(8)
+                .onClick(() => {
+                  this.getStore().chooseLightweightGitImport();
+                })
+
+              Button('保留完整 Git 记录（额外复制 .git）')
+                .type(ButtonType.Normal)
+                .width('100%')
+                .height(40)
+                .fontSize(13)
+                .backgroundColor(this.getPalette().bgCard)
+                .fontColor(this.getPalette().textPrimary)
+                .border({ width: 1, color: this.getPalette().borderSubtle, radius: 8 })
+                .borderRadius(8)
+                .onClick(() => {
+                  this.getStore().chooseFullGitImport();
+                })
+
+              Button('取消导入')
+                .type(ButtonType.Normal)
+                .width('100%')
+                .height(36)
+                .fontSize(13)
+                .backgroundColor(this.getPalette().bgRailAndTabbar)
+                .fontColor(this.getPalette().textSecondary)
+                .borderRadius(8)
+                .onClick(() => {
+                  this.getStore().cancelGitLargeImport();
+                })
+            }
+            .width('90%')
+            .constraintSize({ maxWidth: 440 })
             .padding(18)
             .backgroundColor(this.getPalette().bgOverlayMenu)
             .border({ width: 1, color: this.getPalette().borderSubtle, radius: 12 })
